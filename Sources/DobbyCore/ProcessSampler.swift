@@ -17,6 +17,7 @@ public final class ProcessSampler {
     /// Path and name per process, so repeat samples skip the costly path lookup.
     /// Start time and command name tell a reused PID or an exec apart from the cached process.
     private var identities: [pid_t: Identity] = [:]
+    private var pathBuffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
 
     public init() {
         var info = mach_timebase_info_data_t()
@@ -26,7 +27,11 @@ public final class ProcessSampler {
     }
 
     public func snapshot() -> [ProcessSnapshot] {
-        let snapshots = allPIDs().compactMap(sample)
+        snapshot(pids: allPIDs())
+    }
+
+    public func snapshot(pids: [pid_t]) -> [ProcessSnapshot] {
+        let snapshots = pids.compactMap(sample)
         if identities.count > snapshots.count * 2 {
             let live = Set(snapshots.map(\.pid))
             identities = identities.filter { live.contains($0.key) }
@@ -39,7 +44,7 @@ public final class ProcessSampler {
         var buffer = [CChar](repeating: 0, count: 256)
         let length = proc_name(pid, &buffer, UInt32(buffer.count))
         guard length > 0 else { return "PID \(pid)" }
-        return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return decodeUTF8(buffer, length: Int(length))
     }
 
     private func sample(_ pid: pid_t) -> ProcessSnapshot? {
@@ -91,10 +96,19 @@ public final class ProcessSampler {
     }
 
     private func executablePath(_ pid: pid_t) -> String? {
-        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        let count = UInt32(pathBuffer.count)
+        let length = pathBuffer.withUnsafeMutableBufferPointer { ptr in
+            proc_pidpath(pid, ptr.baseAddress, count)
+        }
         guard length > 0 else { return nil }
-        return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return Self.decodeUTF8(pathBuffer, length: Int(length))
+    }
+
+    private static func decodeUTF8(_ buffer: [CChar], length: Int) -> String {
+        buffer.withUnsafeBytes { raw in
+            let bound = min(length, raw.count)
+            return String(decoding: UnsafeRawBufferPointer(rebasing: raw.prefix(bound)), as: UTF8.self)
+        }
     }
 }
 

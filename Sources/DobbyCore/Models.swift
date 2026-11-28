@@ -40,6 +40,11 @@ public struct ProcessUsage: Identifiable, Equatable, Sendable {
     public let memoryBytes: UInt64
     /// Nil until socket traffic has been sampled, or when this process has no network sockets.
     public var network: NetworkRate?
+    private let pathExecutableName: String?
+    /// The outermost `.app` bundle containing the executable, if any.
+    public let appBundlePath: String?
+    /// Name of the app this process helps, or nil when it is the app's main executable or not part of an app.
+    public let owningAppName: String?
 
     public var id: ProcessIdentity { identity }
 
@@ -51,21 +56,31 @@ public struct ProcessUsage: Identifiable, Equatable, Sendable {
         self.startTime = startTime
         self.cpuPercent = cpuPercent
         self.memoryBytes = memoryBytes
+        self.pathExecutableName = path.flatMap { path in
+            let trimmed = path.hasSuffix("/") ? path.dropLast() : Substring(path)
+            guard !trimmed.isEmpty else { return nil }
+            if let slash = trimmed.lastIndex(of: "/") {
+                return String(trimmed[trimmed.index(after: slash)...])
+            }
+            return String(trimmed)
+        }
+        let bundlePath = path.flatMap(AppBundle.outermostAppPath(in:))
+        self.appBundlePath = bundlePath
+        if let path, let bundlePath {
+            let mainExecutableDir = bundlePath + "/Contents/MacOS/"
+            if path.hasPrefix(mainExecutableDir), !path.dropFirst(mainExecutableDir.count).contains("/") {
+                self.owningAppName = nil
+            } else {
+                self.owningAppName = AppBundle.displayName(ofAppPath: bundlePath)
+            }
+        } else {
+            self.owningAppName = nil
+        }
     }
 
     /// Executable file name, independent of any user-facing app name.
     public var executableName: String {
-        path.flatMap { $0.split(separator: "/").last.map(String.init) } ?? name
-    }
-
-    /// The outermost `.app` bundle containing the executable, if any.
-    public var appBundlePath: String? {
-        path.flatMap(AppBundle.outermostAppPath(in:))
-    }
-
-    /// Name of the app this process helps, or nil when it is the app's main executable or not part of an app.
-    public var owningAppName: String? {
-        path.flatMap(AppBundle.owningAppName(ofExecutable:))
+        pathExecutableName ?? name
     }
 }
 

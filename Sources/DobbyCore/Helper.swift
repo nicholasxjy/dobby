@@ -221,7 +221,9 @@ public enum HelperServer {
             let response: HelperResponse
             switch try? JSONDecoder().decode(HelperRequest.self, from: line) {
             case .snapshot:
-                response = .snapshot(HelperSnapshot(processes: sampler.snapshot(), sockets: scanner.scan()))
+                let processes = sampler.snapshot()
+                let sockets = scanner.scan(pids: processes.map(\.pid))
+                response = .snapshot(HelperSnapshot(processes: processes, sockets: sockets))
             case .signal(let identity, let signal):
                 response = .signalResult(code: identity.send(signal))
             case nil:

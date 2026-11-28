@@ -1,34 +1,45 @@
 import AppKit
+import Combine
 import DobbyCore
 import SwiftUI
 
+/// Lightweight per-view hover state that works without SwiftUI's `@State` macro on Command Line Tools builds.
+@MainActor
+final class HoverFlag: ObservableObject {
+    @Published var isHovered = false
+}
+
 /// Flat, opaque colors (iStat Menus–like) instead of translucent materials.
 enum Palette {
-    static let background = dynamic(light: 0xF4F4F6, dark: 0x1E1E20)
-    static let surface = dynamic(light: 0xFFFFFF, dark: 0x2A2A2D)
-    /// The details card floats above the list.
-    static let raised = dynamic(light: 0xFFFFFF, dark: 0x303034)
-    static let hairline = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: 0.08)
-    static let border = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: 0.14)
-    static let fill = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: 0.06)
-    static let hover = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: 0.05)
-    static let track = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: 0.09)
-    static let neutralBar = dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: 0.30)
+    static let background = dynamic(light: 0xF1F2F5, dark: 0x1A1A1D)
+    static let surface = dynamic(light: 0xFFFFFF, dark: 0x252529)
+    static let surfaceMuted = dynamic(light: 0x000000, dark: 0x000000, lightAlpha: 0.048, darkAlpha: 0.24)
+    /// The details card and active pills float above the surface.
+    static let raised = dynamic(light: 0xFFFFFF, dark: 0x333339)
+    static let hairline = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.09)
+    static let border = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.13, darkAlpha: 0.15)
+    static let fill = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.055, darkAlpha: 0.07)
+    static let hover = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.075)
+    static let track = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.11)
+    static let neutralBar = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.30, darkAlpha: 0.34)
     static let user = dynamic(light: 0x2F7CF6, dark: 0x4F93FF)
     static let system = dynamic(light: 0xE5484D, dark: 0xFF6369)
     static let memory = dynamic(light: 0x2A9D68, dark: 0x3DD68C)
+    static let networkUp = dynamic(light: 0x7C5CFC, dark: 0xA78BFA)
     /// Orange for text; darker in light mode so small text stays readable.
     static let warning = dynamic(light: 0xA85800, dark: 0xFFB224)
     /// Orange for bars, dots and fills.
     static let warningFill = dynamic(light: 0xE08A1E, dark: 0xFFB224)
-    static let warningSoft = dynamic(light: 0xDB7A06, dark: 0xFFB224, alpha: 0.13)
+    static let warningSoft = dynamic(light: 0xDB7A06, dark: 0xFFB224, lightAlpha: 0.13, darkAlpha: 0.15)
     static let critical = dynamic(light: 0xC8292F, dark: 0xFF6369)
-    static let criticalSoft = dynamic(light: 0xE5484D, dark: 0xFF6369, alpha: 0.13)
-    static let accentSoft = Color.accentColor.opacity(0.13)
+    static let criticalSoft = dynamic(light: 0xE5484D, dark: 0xFF6369, lightAlpha: 0.13, darkAlpha: 0.15)
+    static let accentSoft = Color.accentColor.opacity(0.14)
 
-    private static func dynamic(light: UInt32, dark: UInt32, alpha: CGFloat = 1) -> Color {
+    private static func dynamic(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat? = nil) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            let hex = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let hex = isDark ? dark : light
+            let alpha = isDark ? (darkAlpha ?? lightAlpha) : lightAlpha
             return NSColor(
                 srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
                 green: CGFloat((hex >> 8) & 0xFF) / 255,
@@ -79,15 +90,15 @@ struct MiniBar: View {
     let fraction: Double
     let color: Color
     var track: Color = Palette.track
-    var width: CGFloat = 32
+    var width: CGFloat = 36
 
     var body: some View {
         let clamped = min(max(fraction, 0), 1)
         Capsule()
             .fill(track)
-            .frame(width: width, height: 4)
+            .frame(width: width, height: 4.5)
             .overlay(alignment: .leading) {
-                Capsule().fill(color).frame(width: clamped > 0 ? max(width * clamped, 3) : 0, height: 4)
+                Capsule().fill(color).frame(width: clamped > 0 ? max(width * clamped, 3) : 0, height: 4.5)
             }
     }
 }
@@ -120,30 +131,41 @@ struct SegmentedMeter: View {
 struct VitalTile: View {
     let title: String
     let symbol: String
+    let accentColor: Color
     let value: String
     let detail: String
-    var valueFontSize: CGFloat = 19
     var detailColor: Color = .secondary
     let segments: [SegmentedMeter.Segment]
     let isSelected: Bool
     let action: () -> Void
+
+    @StateObject private var hover = HoverFlag()
 
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     Image(systemName: symbol)
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 18, height: 18)
-                    Text(title).lineLimit(1)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(isSelected ? accentColor : .secondary)
+                        .frame(width: 15, height: 15)
+                    Text(title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    if isSelected {
+                        Circle()
+                            .fill(accentColor)
+                            .frame(width: 5, height: 5)
+                    }
                 }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                 Text(value)
-                    .font(.system(size: valueFontSize, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 16.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(height: 23, alignment: .leading)
+                    .minimumScaleFactor(0.75)
+                    .frame(height: 21, alignment: .leading)
                 SegmentedMeter(segments: segments)
                 Text(detail)
                     .font(.system(size: 10.5).monospacedDigit())
@@ -155,20 +177,25 @@ struct VitalTile: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Palette.surface)
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.border))
-                        .elevated(cornerRadius: 9)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border))
+                        .elevated(cornerRadius: 10)
+                } else if hover.isHovered {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Palette.hover)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline))
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hover.isHovered = $0 }
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 
-/// A small rounded label: "Admin helper on", "Paused", "LAN".
+/// A small rounded label: "Admin", "Paused", "LAN".
 struct Badge: View {
     let text: String
     var symbol: String?
@@ -197,13 +224,14 @@ struct KeyCap: View {
         Text(key)
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 4.5)
             .frame(height: 16)
             .background(RoundedRectangle(cornerRadius: 4).fill(Palette.fill))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.hairline))
     }
 }
 
-/// A segmented control drawn flat: the chosen segment is a raised white pill.
+/// A segmented control drawn flat: the chosen segment is a raised pill.
 struct PillSegments<Value: Hashable>: View {
     struct Option {
         let value: Value
@@ -214,46 +242,63 @@ struct PillSegments<Value: Hashable>: View {
 
     let options: [Option]
     let selection: Value
-    var height: CGFloat = 28
+    var height: CGFloat = 30
     var fillsWidth = false
     let select: (Value) -> Void
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.value) { option in
-                let isSelected = option.value == selection
-                Button {
+                SegmentButton(option: option, isSelected: option.value == selection, fillsWidth: fillsWidth) {
                     select(option.value)
-                } label: {
-                    HStack(spacing: 4) {
-                        if option.isBusy {
-                            ProgressView().controlSize(.mini)
-                        } else if let symbol = option.symbol {
-                            Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold))
-                        }
-                        Text(option.title)
-                    }
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                    .padding(.horizontal, 9)
-                    .frame(maxWidth: fillsWidth ? .infinity : nil, maxHeight: .infinity)
-                    .background {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 5)
-                                .fill(Palette.surface)
-                                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.hairline))
-                        }
-                    }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-                .accessibilityValue(option.isBusy ? "In progress" : "")
             }
         }
         .padding(2)
         .frame(height: height)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Palette.fill))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surfaceMuted))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.hairline))
+    }
+
+    private struct SegmentButton: View {
+        let option: Option
+        let isSelected: Bool
+        let fillsWidth: Bool
+        let action: () -> Void
+
+        @StateObject private var hover = HoverFlag()
+
+        var body: some View {
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    if option.isBusy {
+                        ProgressView().controlSize(.mini)
+                    } else if let symbol = option.symbol {
+                        Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+                    }
+                    Text(option.title)
+                }
+                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .padding(.horizontal, 9)
+                .frame(maxWidth: fillsWidth ? .infinity : nil, maxHeight: .infinity)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Palette.raised)
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.border))
+                    } else if hover.isHovered {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Palette.hover)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hover.isHovered = $0 }
+            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+            .accessibilityValue(option.isBusy ? "In progress" : "")
+        }
     }
 }
 
@@ -275,13 +320,29 @@ extension View {
     }
 }
 
-/// Plain icon or text button that dims while pressed. (No hover tint: `@State` is a macro that the
-/// Command Line Tools can't expand, and this project builds without Xcode.)
+/// Icon or compact button with subtle hover pill and press dim.
 struct IconButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = 6
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.55 : 1)
-            .contentShape(Rectangle())
+        StyledLabel(configuration: configuration, cornerRadius: cornerRadius)
+    }
+
+    private struct StyledLabel: View {
+        let configuration: Configuration
+        let cornerRadius: CGFloat
+        @StateObject private var hover = HoverFlag()
+
+        var body: some View {
+            configuration.label
+                .background(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(hover.isHovered ? Palette.hover : .clear)
+                )
+                .opacity(configuration.isPressed ? 0.55 : 1)
+                .contentShape(Rectangle())
+                .onHover { hover.isHovered = $0 }
+        }
     }
 }
 
@@ -322,18 +383,21 @@ struct HistoryGraph: View {
                 for index in 0..<count { area.addLine(to: CGPoint(x: x(index), y: y(top[index]))) }
                 for index in (0..<count).reversed() { area.addLine(to: CGPoint(x: x(index), y: y(baseline[index]))) }
                 area.closeSubpath()
-                context.fill(area, with: .color(item.color.opacity(0.45)))
+                let gradient = Gradient(colors: [item.color.opacity(0.38), item.color.opacity(0.06)])
+                context.fill(
+                    area,
+                    with: .linearGradient(gradient, startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height))
+                )
 
                 var line = Path()
                 line.move(to: CGPoint(x: x(0), y: y(top[0])))
                 for index in 1..<count { line.addLine(to: CGPoint(x: x(index), y: y(top[index]))) }
-                context.stroke(line, with: .color(item.color), lineWidth: 1.2)
+                context.stroke(line, with: .color(item.color), lineWidth: 1.4)
                 baseline = top
             }
         }
-        .background(Palette.surface)
+        .background(Palette.surfaceMuted)
         .clipShape(RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.hairline))
     }
 }
 
@@ -343,26 +407,45 @@ struct FlatButtonStyle: ButtonStyle {
     var prominent = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: prominent ? .semibold : .medium))
-            .foregroundStyle(prominent ? Color.white : tint)
-            .padding(.horizontal, 12)
-            .frame(height: 26)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(prominent ? tint : Palette.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(prominent ? Color.clear : Palette.border)
-            )
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .contentShape(Rectangle())
+        StyledLabel(configuration: configuration, tint: tint, prominent: prominent)
+    }
+
+    private struct StyledLabel: View {
+        let configuration: Configuration
+        let tint: Color
+        let prominent: Bool
+        @StateObject private var hover = HoverFlag()
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 12, weight: prominent ? .semibold : .medium))
+                .foregroundStyle(prominent ? Color.white : tint)
+                .padding(.horizontal, 12)
+                .frame(height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(prominent ? tint : (hover.isHovered ? Palette.hover : Palette.surface))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(prominent ? Color.clear : Palette.border)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(prominent && hover.isHovered ? Color.white.opacity(0.12) : .clear)
+                )
+                .opacity(configuration.isPressed ? 0.74 : 1)
+                .contentShape(Rectangle())
+                .onHover { hover.isHovered = $0 }
+        }
     }
 }
 
 /// The panel's outline; the window is transparent, so this clip defines its corners and shadow.
 enum PanelChrome {
+    static let width: CGFloat = 448
+    static let height: CGFloat = 648
+    static let size = CGSize(width: width, height: height)
     static let cornerRadius: CGFloat = 14
     static let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 }

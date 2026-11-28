@@ -59,7 +59,7 @@ enum SnapshotRenderer {
             try? await Task.sleep(for: .milliseconds(400))
 
             let hosting = NSHostingView(rootView: ContentView(monitor: monitor, theme: ThemeSettings.shared))
-            hosting.frame = NSRect(x: 0, y: 0, width: 400, height: 640)
+            hosting.frame = NSRect(origin: .zero, size: PanelChrome.size)
             let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.isOpaque = false
             window.backgroundColor = .clear

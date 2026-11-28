@@ -116,13 +116,31 @@ func usage(_ pid: pid_t, _ name: String, cpu: Double = 0, mem: UInt64 = 0, path:
         #expect(ProcessRanking.barScale(for: busy, metric: .cpu) == 230)
         #expect(ProcessRanking.barScale(for: busy, metric: .memory) == Double(3 << 30))
     }
+
+    @Test func supportsExplicitSortDirectionsAndASCIITieBreaking() {
+        let mixed = [
+            usage(10, "beta", cpu: 5),
+            usage(11, "Alpha", cpu: 5),
+            usage(12, "alpha", cpu: 5),
+            usage(2, "zsh", cpu: 1),
+        ]
+        #expect(ProcessRanking.ranked(mixed, by: .cpu, query: "", sort: .metricDescending).map(\.pid) == [12, 11, 10, 2])
+        #expect(ProcessRanking.ranked(mixed, by: .cpu, query: "", sort: .metricAscending).map(\.pid) == [2, 12, 11, 10])
+        #expect(ProcessRanking.ranked(mixed, by: .cpu, query: "", sort: .nameAscending).map(\.pid) == [12, 11, 10, 2])
+        #expect(ProcessRanking.ranked(mixed, by: .cpu, query: "", sort: .nameDescending).map(\.pid) == [2, 10, 11, 12])
+        #expect(ProcessRanking.ranked(mixed, by: .cpu, query: "", sort: .pidAscending).map(\.pid) == [2, 10, 11, 12])
+        #expect(ProcessRanking.ranked(mixed, by: .cpu, query: "", sort: .pidDescending).map(\.pid) == [12, 11, 10, 2])
+    }
 }
 
 @Suite struct AppBundleTests {
     @Test func findsOutermostAppBundle() {
         let helper = "/Applications/Google Chrome.app/Contents/Frameworks/G.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)"
         #expect(AppBundle.outermostAppPath(in: helper) == "/Applications/Google Chrome.app")
+        #expect(AppBundle.outermostAppPath(in: "/Applications/MyApp.app") == "/Applications/MyApp.app")
+        #expect(AppBundle.outermostAppPath(in: "/Applications/foo.app.bak/Contents/MacOS/foo") == nil)
         #expect(AppBundle.displayName(ofAppPath: "/Applications/Google Chrome.app") == "Google Chrome")
+        #expect(AppBundle.displayName(ofAppPath: "/Applications/Google Chrome.app/") == "Google Chrome")
         #expect(AppBundle.outermostAppPath(in: "/usr/libexec/trustd") == nil)
         #expect(AppBundle.outermostAppPath(in: "/opt/foo.application/bin/x") == nil)
     }

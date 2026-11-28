@@ -39,13 +39,49 @@ public struct PortBinding: Identifiable, Equatable, Sendable {
     public let proto: PortProtocol
     public let port: UInt16
     public let addresses: [String]
+    public let exposure: PortExposure
+    public let appBundlePath: String?
+    public let owningAppName: String?
 
     public var id: String { "\(pid)/\(identity?.startTime ?? 0)/\(proto.rawValue)/\(port)" }
 
-    public var exposure: PortExposure {
-        if addresses.contains("*") { return .allInterfaces }
-        if addresses.allSatisfy(Self.isLoopback) { return .loopback }
-        return .specific
+    public init(
+        pid: pid_t,
+        identity: ProcessIdentity?,
+        name: String,
+        path: String?,
+        ownerName: String?,
+        proto: PortProtocol,
+        port: UInt16,
+        addresses: [String]
+    ) {
+        self.pid = pid
+        self.identity = identity
+        self.name = name
+        self.path = path
+        self.ownerName = ownerName
+        self.proto = proto
+        self.port = port
+        self.addresses = addresses
+        if addresses.contains("*") {
+            self.exposure = .allInterfaces
+        } else if addresses.allSatisfy(Self.isLoopback) {
+            self.exposure = .loopback
+        } else {
+            self.exposure = .specific
+        }
+        let bundlePath = path.flatMap(AppBundle.outermostAppPath(in:))
+        self.appBundlePath = bundlePath
+        if let path, let bundlePath {
+            let mainExecutableDir = bundlePath + "/Contents/MacOS/"
+            if path.hasPrefix(mainExecutableDir), !path.dropFirst(mainExecutableDir.count).contains("/") {
+                self.owningAppName = nil
+            } else {
+                self.owningAppName = AppBundle.displayName(ofAppPath: bundlePath)
+            }
+        } else {
+            self.owningAppName = nil
+        }
     }
 
     private static func isLoopback(_ address: String) -> Bool {
@@ -62,14 +98,10 @@ public struct PortBinding: Identifiable, Equatable, Sendable {
         }
     }
 
-    public var appBundlePath: String? {
-        path.flatMap(AppBundle.outermostAppPath(in:))
-    }
-
     public func displayLabel(currentUser: String) -> ProcessDisplayLabel {
         ProcessDisplayLabel(
             name: name,
-            owningAppName: path.flatMap(AppBundle.owningAppName(ofExecutable:)),
+            owningAppName: owningAppName,
             otherOwner: ownerName == currentUser ? nil : ownerName
         )
     }
@@ -103,15 +135,19 @@ public enum PortList {
         }
     }
 
-    /// Matches port number prefix (":3000" or "3000"), protocol, process name or PID prefix.
+    /// Matches port number prefix (":3000" or "3000"), protocol, process/app/user name, address or PID prefix.
     public static func filtered(_ bindings: [PortBinding], query: String) -> [PortBinding] {
         var needle = query.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return bindings }
         if needle.hasPrefix(":") { needle.removeFirst() }
+        guard !needle.isEmpty else { return bindings }
         return bindings.filter { binding in
             String(binding.port).hasPrefix(needle)
                 || binding.proto.rawValue.caseInsensitiveCompare(needle) == .orderedSame
                 || binding.name.localizedCaseInsensitiveContains(needle)
+                || (binding.owningAppName?.localizedCaseInsensitiveContains(needle) ?? false)
+                || (binding.ownerName?.localizedCaseInsensitiveContains(needle) ?? false)
+                || binding.addresses.contains { $0.localizedCaseInsensitiveContains(needle) }
                 || String(binding.pid).hasPrefix(needle)
         }
     }
@@ -123,20 +159,38 @@ public struct PortScanner {
     public init() {}
 
     public func scan() -> [SocketEntry] {
-        allPIDs().flatMap(sockets(of:))
+        scan(pids: allPIDs())
     }
 
-    private func sockets(of pid: pid_t) -> [SocketEntry] {
-        let needed = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
-        guard needed > 0 else { return [] }
-        let stride = MemoryLayout<proc_fdinfo>.stride
-        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(needed) / stride + 16)
-        let used = fds.withUnsafeMutableBytes { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count)) }
-        guard used > 0 else { return [] }
+    public func scan(pids: [pid_t]) -> [SocketEntry] {
+        var fdBuffer: [proc_fdinfo] = []
+        var result: [SocketEntry] = []
+        for pid in pids {
+            appendSockets(of: pid, buffer: &fdBuffer, into: &result)
+        }
+        return result
+    }
 
-        return fds.prefix(Int(used) / stride)
-            .filter { $0.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) }
-            .compactMap { entry(pid: pid, fd: $0.proc_fd) }
+    private func appendSockets(of pid: pid_t, buffer fds: inout [proc_fdinfo], into result: inout [SocketEntry]) {
+        let needed = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard needed > 0 else { return }
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        let desiredCount = Int(needed) / stride + 16
+        if fds.count < desiredCount {
+            fds = [proc_fdinfo](repeating: proc_fdinfo(), count: desiredCount)
+        }
+        let byteCapacity = Int32(fds.count * stride)
+        let used = fds.withUnsafeMutableBytes { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, byteCapacity) }
+        guard used > 0 else { return }
+
+        let fdCount = Int(used) / stride
+        for index in 0..<fdCount {
+            let fdInfo = fds[index]
+            if fdInfo.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET),
+               let socketEntry = entry(pid: pid, fd: fdInfo.proc_fd) {
+                result.append(socketEntry)
+            }
+        }
     }
 
     private func entry(pid: pid_t, fd: Int32) -> SocketEntry? {
@@ -177,8 +231,7 @@ public struct PortScanner {
             if withUnsafeBytes(of: addr, { $0.allSatisfy { $0 == 0 } }) { return "*" }
             inet_ntop(AF_INET6, &addr, &buffer, socklen_t(buffer.count))
         }
-        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-        return String(decoding: bytes, as: UTF8.self)
+        return buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
     }
 }
 

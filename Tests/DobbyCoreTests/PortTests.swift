@@ -68,7 +68,17 @@ import Testing
         #expect(PortList.filtered(bindings, query: ":8080").map(\.pid) == [11])
         #expect(PortList.filtered(bindings, query: "NODE").map(\.port) == [3000])
         #expect(PortList.filtered(bindings, query: "udp").map(\.port) == [22, 5353])
+        #expect(PortList.filtered(bindings, query: "root").map(\.port) == [8080])
+        #expect(PortList.filtered(bindings, query: "192.168").map(\.port) == [5353])
         #expect(PortList.filtered(bindings, query: "").count == 5)
+    }
+
+    @Test func filtersByOwningAppName() {
+        let helperProcesses: [pid_t: ProcessUsage] = [
+            20: usage(20, "Helper", path: "/Applications/Docker.app/Contents/Helpers/Helper"),
+        ]
+        let bindings = PortList.bindings(from: [SocketEntry(pid: 20, proto: .tcp, address: "127.0.0.1", port: 9090)], processes: helperProcesses)
+        #expect(PortList.filtered(bindings, query: "docker").map(\.port) == [9090])
     }
 }
 
@@ -111,6 +121,7 @@ import Testing
         let (fd, port) = try makeSocket(SOCK_STREAM, ipv6: false, loopback: true)
         defer { close(fd) }
         #expect(mine(port) == [SocketEntry(pid: getpid(), proto: .tcp, address: "127.0.0.1", port: port)])
+        #expect(PortScanner().scan(pids: [getpid()]).contains(SocketEntry(pid: getpid(), proto: .tcp, address: "127.0.0.1", port: port)))
     }
 
     @Test func reportsIPv6WildcardAsStar() throws {

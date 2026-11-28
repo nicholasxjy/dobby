@@ -32,8 +32,11 @@ public struct RingHistory<Element: Sendable>: Sendable {
     public let capacity: Int
     public private(set) var values: [Element] = []
 
+    public var last: Element? { values.last }
+
     public init(capacity: Int) {
         self.capacity = capacity
+        values.reserveCapacity(capacity + 1)
     }
 
     public mutating func append(_ value: Element) {
@@ -67,6 +70,7 @@ public struct MemoryStats: Equatable, Sendable {
 
 public enum SystemStats {
     private static let host = mach_host_self()
+    private static let pageSize = UInt64(sysconf(_SC_PAGESIZE))
 
     public static var coreCount: Int { ProcessInfo.activeCores }
 
@@ -108,7 +112,7 @@ public enum SystemStats {
         }
         guard result == KERN_SUCCESS else { return nil }
 
-        let pageSize = UInt64(sysconf(_SC_PAGESIZE))
+        let pageSize = Self.pageSize
         let appPages = UInt64(info.internal_page_count) - min(UInt64(info.purgeable_count), UInt64(info.internal_page_count))
         let wiredPages = UInt64(info.wire_count)
         let compressedPages = UInt64(info.compressor_page_count)
@@ -136,8 +140,8 @@ public enum SystemStats {
 }
 
 private enum ProcessInfo {
-    static var physicalMemory: UInt64 { sysctlValue("hw.memsize") ?? 0 }
-    static var activeCores: Int { Int(sysctlValue("hw.activecpu") as Int32? ?? 1) }
+    static let physicalMemory: UInt64 = sysctlValue("hw.memsize") ?? 0
+    static let activeCores: Int = Int(sysctlValue("hw.activecpu") as Int32? ?? 1)
 
     private static func sysctlValue<T: FixedWidthInteger>(_ name: String) -> T? {
         var value: T = 0

@@ -32,22 +32,25 @@ struct SettingsView: View {
                 Button {
                     monitor.isShowingSettings = false
                 } label: {
-                    HStack(spacing: 2) {
-                        Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left").font(.system(size: 11.5, weight: .semibold))
                         Text("Back")
                     }
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 8)
                     .frame(height: 28)
                 }
                 .buttonStyle(IconButtonStyle())
                 .help("Back (Esc)")
                 Spacer()
+                KeyCap(key: "esc")
+                    .padding(.trailing, 4)
             }
         }
         .padding(.horizontal, 8)
         .frame(height: 44)
+        .background(Palette.surface)
         .overlay(alignment: .bottom) { Hairline() }
     }
 
@@ -56,7 +59,7 @@ struct SettingsView: View {
     private var appearance: some View {
         SettingsSection(title: "Appearance") {
             PillSegments(
-                options: AppTheme.allCases.map { .init(value: $0, title: $0.title) },
+                options: AppTheme.allCases.map { .init(value: $0, title: $0.title, symbol: $0.symbol) },
                 selection: theme.theme,
                 fillsWidth: true
             ) { theme.theme = $0 }
@@ -75,10 +78,10 @@ struct SettingsView: View {
                         HStack(spacing: 6) {
                             Text("Items").foregroundStyle(.secondary)
                             Spacer()
-                            itemToggle(.cpu, "CPU")
-                            itemToggle(.memory, "Memory")
-                            itemToggle(.ports, "Ports")
-                            itemToggle(.network, "Network")
+                            ItemToggle(item: .cpu, title: "CPU", symbol: "cpu", items: $preferences.menuBarItems)
+                            ItemToggle(item: .memory, title: "Memory", symbol: "memorychip", items: $preferences.menuBarItems)
+                            ItemToggle(item: .ports, title: "Ports", symbol: "network", items: $preferences.menuBarItems)
+                            ItemToggle(item: .network, title: "Network", symbol: "arrow.up.arrow.down", items: $preferences.menuBarItems)
                         }
                         .font(.system(size: 12))
                     }
@@ -97,6 +100,9 @@ struct SettingsView: View {
     /// The real readout, drawn the way the menu bar will show it.
     private var preview: some View {
         HStack {
+            Text("Preview")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.tertiary)
             Spacer()
             if preferences.menuBarItems.isEmpty {
                 Text("Only the icon is shown").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -107,34 +113,47 @@ struct SettingsView: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 26)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.fill))
+        .frame(height: 28)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.surfaceMuted))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.hairline))
         .accessibilityLabel("Menu bar preview: \(monitor.menuBarSummary.description)")
     }
 
-    private func itemToggle(_ item: MenuBarItems, _ title: String) -> some View {
-        let isOn = preferences.menuBarItems.contains(item)
-        return Button {
-            if isOn { preferences.menuBarItems.remove(item) } else { preferences.menuBarItems.insert(item) }
-        } label: {
-            Text(title)
+    private struct ItemToggle: View {
+        let item: MenuBarItems
+        let title: String
+        let symbol: String
+        @Binding var items: MenuBarItems
+        @StateObject private var hover = HoverFlag()
+
+        var body: some View {
+            let isOn = items.contains(item)
+            Button {
+                if isOn { items.remove(item) } else { items.insert(item) }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold))
+                    Text(title)
+                }
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(isOn ? Color.accentColor : .secondary)
-                .padding(.horizontal, 9)
-                .frame(height: 22)
-                .background(Capsule().fill(isOn ? Palette.accentSoft : .clear))
+                .padding(.horizontal, 8)
+                .frame(height: 23)
+                .background(Capsule().fill(isOn ? Palette.accentSoft : hover.isHovered ? Palette.hover : .clear))
                 .overlay(Capsule().strokeBorder(isOn ? .clear : Palette.border))
                 .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .onHover { hover.isHovered = $0 }
+            .accessibilityAddTraits(isOn ? [.isSelected] : [])
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? [.isSelected] : [])
     }
 
     private var general: some View {
         SettingsSection(title: "General") {
             Card {
                 Row {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 5) {
                         LabeledSwitch(title: "Launch at login", isOn: Binding(
                             get: { launchAtLogin.state != .off },
                             set: { enabled in
@@ -160,8 +179,11 @@ struct SettingsView: View {
                         PillSegments(
                             options: RefreshInterval.allCases.map { .init(value: $0, title: "\($0.seconds) s") },
                             selection: preferences.refreshInterval,
-                            height: 24
-                        ) { preferences.refreshInterval = $0 }
+                            height: 26
+                        ) { interval in
+                            preferences.refreshInterval = interval
+                            monitor.refreshIntervalChanged()
+                        }
                         .fixedSize()
                     }
                 }
@@ -172,23 +194,44 @@ struct SettingsView: View {
     private var systemProcesses: some View {
         SettingsSection(title: "System processes") {
             Card {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "shield")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Circle()
+                            .fill(helperDotColor)
+                            .frame(width: 7, height: 7)
                         (Text("Admin helper: ") + Text(helperState).fontWeight(.semibold))
                             .font(.system(size: 12.5))
-                        Text("Starts when you choose All users. Runs as root only until you switch back or quit Dobby. launchd, kernel_task, WindowServer and loginwindow can never be ended.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        if monitor.systemAccess == .on {
+                            Button("Stop Helper") {
+                                monitor.showMineOnly()
+                            }
+                            .buttonStyle(FlatButtonStyle())
+                        } else if monitor.systemAccess == .off {
+                            Button("Enable…") {
+                                monitor.isShowingSettings = false
+                                monitor.requestAllUsers()
+                            }
+                            .buttonStyle(FlatButtonStyle())
+                        }
                     }
+                    Text("Starts when you choose All users. Runs as root only until you switch back or quit Dobby. launchd, kernel_task, WindowServer and loginwindow can never be ended.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+    }
+
+    private var helperDotColor: Color {
+        switch monitor.systemAccess {
+        case .on: Palette.memory
+        case .requesting: Palette.warningFill
+        case .off, .explaining: Palette.neutralBar
         }
     }
 
@@ -201,10 +244,22 @@ struct SettingsView: View {
     }
 
     private var footer: some View {
-        HStack {
-            Text("Dobby \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")")
+        HStack(spacing: 8) {
+            if let notice = monitor.notice {
+                Label {
+                    Text(notice.text).foregroundStyle(notice.isError ? Palette.critical : .primary)
+                } icon: {
+                    Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(notice.isError ? Palette.critical : Palette.memory)
+                }
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            } else {
+                Text("Dobby \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button {
                 NSApp.terminate(nil)
@@ -247,8 +302,8 @@ private struct Card<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
-            .background(RoundedRectangle(cornerRadius: 10).fill(Palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline))
     }
 }
 
@@ -274,7 +329,7 @@ private struct Row<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             content
                 .font(.system(size: 12.5))
             if let detail {

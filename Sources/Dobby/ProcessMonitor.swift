@@ -16,6 +16,10 @@ final class ProcessMonitor {
         case cpu, memory, ports, network
     }
 
+    enum SortColumn: Equatable {
+        case metric, name, pid
+    }
+
     /// Whether the root helper is supplying every user's processes.
     enum SystemAccess: Equatable {
         case off, explaining, requesting, on
@@ -30,12 +34,14 @@ final class ProcessMonitor {
             guard tab != oldValue else { return }
             selection = nil
             portSelection = nil
-            hoveredRowID = nil
+            sort = .metricDescending
             rebuildRows(keepOrder: false)
             if tab == .ports { acknowledgeNewNetworkPorts() }
             updateNetworkSampling()
         }
     }
+    /// Active sort order for process tabs; resets to metric descending on tab switch.
+    var sort: ProcessSort = .metricDescending
     /// The Ports tab's All / LAN / Local filter.
     var portReach: PortReach = .all {
         didSet { if portReach != oldValue { rebuildPorts() } }
@@ -48,7 +54,6 @@ final class ProcessMonitor {
             updateNetworkSampling()
             if isShowingSettings {
                 confirmingForceQuit = nil
-                hoveredRowID = nil
                 dismissSystemAccessExplanation()
                 isPointerInList = false
             } else if shouldSampleProcesses {
@@ -77,8 +82,6 @@ final class ProcessMonitor {
     var isPointerInList = false {
         didSet { if oldValue && !isPointerInList { rebuildRows(keepOrder: false) } }
     }
-    /// Row under the pointer: a PID on process tabs, a `PortBinding.ID` on the ports tab.
-    var hoveredRowID: AnyHashable?
     var selection: ProcessIdentity? {
         didSet { if selection != oldValue { confirmingForceQuit = nil } }
     }
@@ -91,6 +94,8 @@ final class ProcessMonitor {
     private(set) var processCount = 0
     private(set) var portRows: [PortBinding] = []
     private(set) var allPorts: [PortBinding] = []
+    private(set) var totalPortCount = 0
+    private(set) var totalNetworkPortCount = 0
     /// Ports matching the search, split by reach, for the filter chips.
     private(set) var portCounts = PortCounts()
     private(set) var hasSampled = false
@@ -133,8 +138,9 @@ final class ProcessMonitor {
         }
     }
 
-    @ObservationIgnored private let sampleProcesses: () -> [ProcessSnapshot]
-    @ObservationIgnored private let scanSockets: () -> [SocketEntry]
+    @ObservationIgnored private let customSampleProcesses: (() -> [ProcessSnapshot])?
+    @ObservationIgnored private let customScanSockets: (() -> [SocketEntry])?
+    @ObservationIgnored private let collector = ProcessCollector()
     @ObservationIgnored private var processSampleID: UUID?
     @ObservationIgnored private var samplingGeneration = UUID()
     @ObservationIgnored private var backgroundPortTask: Task<Void, Never>?
@@ -144,6 +150,7 @@ final class ProcessMonitor {
     @ObservationIgnored private var lastSnapshots: [ProcessSnapshot] = []
     @ObservationIgnored private var lastSampleTime: UInt64 = 0
     @ObservationIgnored private var lastTicks: CPUTicks?
+    @ObservationIgnored private var systemTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var isVisible = false
     @ObservationIgnored private var cpuSamples = RingHistory<CPULoad>(capacity: 90)
@@ -160,6 +167,7 @@ final class ProcessMonitor {
     @ObservationIgnored private let connectHelper: () async throws -> HelperClient?
     @ObservationIgnored private var networkRates: [ProcessIdentity: NetworkRate] = [:]
     @ObservationIgnored private var iconCache: [String: NSImage] = [:]
+    @ObservationIgnored private var portsByPID: [pid_t: [PortBinding]] = [:]
     /// Same count as the Ports tab total; scanned in the background only for the menu bar readout.
     @ObservationIgnored private var portCount: Int?
     @ObservationIgnored private var newNetworkPorts = NewNetworkPorts()
@@ -194,34 +202,68 @@ final class ProcessMonitor {
     // MARK: Sampling
 
     init(
-        sampleProcesses: @escaping () -> [ProcessSnapshot] = ProcessSampler().snapshot,
-        scanSockets: @escaping () -> [SocketEntry] = PortScanner().scan,
+        sampleProcesses: (() -> [ProcessSnapshot])? = nil,
+        scanSockets: (() -> [SocketEntry])? = nil,
         sampleNetwork: @escaping (Int) async throws -> [pid_t: NetworkRate] = { try await NetworkProcessSampler.sample(seconds: $0) },
         connectHelper: @escaping () async throws -> HelperClient? = ProcessMonitor.connectSystemHelper
     ) {
-        self.sampleProcesses = sampleProcesses
-        self.scanSockets = scanSockets
+        self.customSampleProcesses = sampleProcesses
+        self.customScanSockets = scanSockets
         self.sampleNetwork = sampleNetwork
         self.connectHelper = connectHelper
         // System totals use cheap host and interface counters, sampled all the time,
         // so the graphs already have history when the panel opens. Process sampling stays panel-only.
-        Task { [weak self] in
+        startSystemLoop()
+    }
+
+    private func startSystemLoop() {
+        systemTask?.cancel()
+        systemTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let interval = self?.interval else { return }
-                self?.sampleSystem()
-                try? await Task.sleep(for: interval)
+                guard let self else { return }
+                await self.sampleSystem()
+                do {
+                    try await Task.sleep(for: self.interval)
+                } catch {
+                    return
+                }
             }
         }
     }
 
-    private func sampleSystem() {
-        let ticks = SystemStats.cpuTicks()
+    func refreshIntervalChanged() {
+        startSystemLoop()
+        if isVisible {
+            refreshTask?.cancel()
+            refreshTask = nil
+            startRefreshLoop(immediateBaseline: false)
+        }
+        if tab == .network, shouldSampleProcesses {
+            networkTask?.cancel()
+            networkTask = nil
+            updateNetworkSampling()
+        }
+    }
+
+    func refreshNow() {
+        Task { [weak self] in
+            guard let self else { return }
+            await self.sampleSystem()
+            if self.shouldSampleProcesses {
+                await self.sample(publish: true)
+            }
+        }
+    }
+
+    private func sampleSystem() async {
+        let reading = await collector.sampleSystem()
+        let ticks = reading.ticks
         if let lastTicks, let ticks {
             cpuSamples.append(SystemStats.cpuLoad(from: lastTicks, to: ticks))
         }
         lastTicks = ticks
         let now = DispatchTime.now().uptimeNanoseconds
-        let interfaces = NetworkStats.interfaces()
+        let interfaces = reading.interfaces
         if let previous = lastInterfaces, let interfaces {
             latestNetwork = NetworkStats.rate(previous: previous, current: interfaces, seconds: Double(now - lastNetworkTime) / 1e9)
             if let latestNetwork { networkSamples.append(latestNetwork) }
@@ -230,7 +272,7 @@ final class ProcessMonitor {
         }
         lastInterfaces = interfaces
         lastNetworkTime = now
-        latestMemory = SystemStats.memory()
+        latestMemory = reading.memory
         if let latestMemory {
             memorySamples.append(Double(latestMemory.usedBytes) / Double(max(latestMemory.totalBytes, 1)))
         }
@@ -245,7 +287,7 @@ final class ProcessMonitor {
             updateBackgroundPorts()
         }
         let summary = MenuBarSummary(
-            cpu: cpuSamples.values.last?.total,
+            cpu: cpuSamples.last?.total,
             memory: latestMemory,
             portCount: portCount,
             newNetworkPorts: flagsNewNetworkPorts ? newNetworkPorts.unseen.map(Self.portLabel) : [],
@@ -288,8 +330,10 @@ final class ProcessMonitor {
             do {
                 if let client {
                     sockets = try await client.snapshot().sockets
+                } else if let customScanSockets = self.customScanSockets {
+                    sockets = customScanSockets()
                 } else {
-                    sockets = self.scanSockets()
+                    sockets = await self.collector.scanSockets()
                 }
                 guard !Task.isCancelled, generation == self.samplingGeneration, self.helper === client,
                       !self.shouldSampleProcesses, self.countsPortsInBackground else { return }
@@ -297,7 +341,11 @@ final class ProcessMonitor {
                 guard !Task.isCancelled, generation == self.samplingGeneration, self.helper === client,
                       !self.shouldSampleProcesses, self.countsPortsInBackground else { return }
                 self.helperDisconnected()
-                sockets = self.scanSockets()
+                if let customScanSockets = self.customScanSockets {
+                    sockets = customScanSockets()
+                } else {
+                    sockets = await self.collector.scanSockets()
+                }
             }
             let bindings = PortList.bindings(from: sockets, processes: [:])
             self.portCount = bindings.count
@@ -308,7 +356,7 @@ final class ProcessMonitor {
 
     private func publishSystem() {
         cpuHistory = cpuSamples.values
-        cpuLoad = cpuSamples.values.last
+        cpuLoad = cpuSamples.last
         memoryHistory = memorySamples.values
         memory = latestMemory
         network = latestNetwork
@@ -324,16 +372,28 @@ final class ProcessMonitor {
         isVisible = true
         updateNetworkSampling()
         publishSystem()
+        startRefreshLoop(immediateBaseline: true)
+    }
+
+    private func startRefreshLoop(immediateBaseline: Bool) {
         refreshTask = Task { [weak self] in
             guard !Task.isCancelled else { return }
-            // A fresh baseline first, so CPU reflects "now" rather than the time since the panel was last open.
-            if self?.shouldSampleProcesses == true {
-                await self?.sample(publish: self?.usages.isEmpty ?? true)
+            if immediateBaseline {
+                // A fresh baseline first, so CPU reflects "now" rather than the time since the panel was last open.
+                if self?.shouldSampleProcesses == true {
+                    await self?.sample(publish: self?.usages.isEmpty ?? true)
+                }
+                try? await Task.sleep(for: .milliseconds(400))
             }
-            try? await Task.sleep(for: .milliseconds(400))
             while !Task.isCancelled {
+                if !immediateBaseline {
+                    try? await Task.sleep(for: self?.interval ?? .seconds(2))
+                    if Task.isCancelled { return }
+                }
                 if self?.shouldSampleProcesses == true { await self?.sample(publish: true) }
-                try? await Task.sleep(for: self?.interval ?? .seconds(2))
+                if immediateBaseline {
+                    try? await Task.sleep(for: self?.interval ?? .seconds(2))
+                }
             }
         }
     }
@@ -347,7 +407,6 @@ final class ProcessMonitor {
         invalidateProcessSample()
         confirmingForceQuit = nil
         isPointerInList = false
-        hoveredRowID = nil
     }
 
     func sample(publish: Bool) async {
@@ -356,8 +415,8 @@ final class ProcessMonitor {
         processSampleID = sampleID
         defer { if processSampleID == sampleID { processSampleID = nil } }
         let generation = samplingGeneration
-        var snapshots: [ProcessSnapshot]
-        var helperSockets: [SocketEntry]?
+        let snapshots: [ProcessSnapshot]
+        let helperSockets: [SocketEntry]?
         if let helper {
             do {
                 let snapshot = try await helper.snapshot()
@@ -367,11 +426,25 @@ final class ProcessMonitor {
             } catch {
                 guard !Task.isCancelled, generation == samplingGeneration, self.helper === helper, shouldSampleProcesses else { return }
                 helperDisconnected()
-                snapshots = sampleProcesses()
+                if let customSampleProcesses {
+                    snapshots = customSampleProcesses()
+                    helperSockets = customScanSockets?()
+                } else {
+                    let collected = await collector.sampleProcessesAndSockets()
+                    snapshots = collected.processes
+                    helperSockets = collected.sockets
+                }
             }
+        } else if let customSampleProcesses {
+            snapshots = customSampleProcesses()
+            helperSockets = customScanSockets?()
         } else {
-            snapshots = sampleProcesses()
+            let collected = await collector.sampleProcessesAndSockets()
+            guard !Task.isCancelled, generation == samplingGeneration, self.helper == nil, shouldSampleProcesses else { return }
+            snapshots = collected.processes
+            helperSockets = collected.sockets
         }
+
         let now = DispatchTime.now().uptimeNanoseconds
         let elapsed = lastSampleTime == 0 ? 0 : now - lastSampleTime
         var fresh = UsageCalculator.usages(previous: lastSnapshots, current: snapshots, elapsedNanos: elapsed)
@@ -395,7 +468,25 @@ final class ProcessMonitor {
         rebuildRows(keepOrder: isPointerInList)
 
         let processes = Dictionary(fresh.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
-        allPorts = PortList.bindings(from: helperSockets ?? scanSockets(), processes: processes)
+        let sockets: [SocketEntry]
+        if let helperSockets {
+            sockets = helperSockets
+        } else if let customScanSockets {
+            sockets = customScanSockets()
+        } else {
+            sockets = await collector.scanSockets()
+            guard !Task.isCancelled, generation == samplingGeneration, shouldSampleProcesses else { return }
+        }
+        allPorts = PortList.bindings(from: sockets, processes: processes)
+        totalPortCount = allPorts.count
+        var networkTotal = 0
+        var byPID: [pid_t: [PortBinding]] = [:]
+        for binding in allPorts {
+            if binding.isNetworkReachable { networkTotal += 1 }
+            byPID[binding.pid, default: []].append(binding)
+        }
+        totalNetworkPortCount = networkTotal
+        portsByPID = byPID
         portCount = allPorts.count
         if flagsNewNetworkPorts {
             newNetworkPorts.update(with: allPorts)
@@ -427,9 +518,21 @@ final class ProcessMonitor {
         }
     }
 
+    func toggleSort(_ column: SortColumn) {
+        switch column {
+        case .metric:
+            sort = (sort == .metricDescending) ? .metricAscending : .metricDescending
+        case .name:
+            sort = (sort == .nameAscending) ? .nameDescending : .nameAscending
+        case .pid:
+            sort = (sort == .pidAscending) ? .pidDescending : .pidAscending
+        }
+        rebuildRows(keepOrder: false)
+    }
+
     private func rebuildRows(keepOrder: Bool) {
         let items = tab == .network ? usages.filter { $0.network != nil } : usages
-        var ranked = ProcessRanking.ranked(items, by: metric, query: query)
+        var ranked = ProcessRanking.ranked(items, by: metric, query: query, sort: sort)
         if keepOrder {
             ranked = ProcessRanking.applyingFrozenOrder(ranked, previousOrder: rows.map(\.identity))
         }
@@ -460,16 +563,25 @@ final class ProcessMonitor {
             while !Task.isCancelled {
                 guard let self else { return }
                 do {
-                    let baseline = self.usages.isEmpty
-                        ? self.sampleProcesses().map { ($0.pid, $0.identity) }
-                        : self.usages.map { ($0.pid, $0.identity) }
+                    let baseline: [(pid_t, ProcessIdentity)]
+                    if !self.usages.isEmpty {
+                        baseline = self.usages.map { ($0.pid, $0.identity) }
+                    } else if let customSampleProcesses = self.customSampleProcesses {
+                        baseline = customSampleProcesses().map { ($0.pid, $0.identity) }
+                    } else {
+                        baseline = await self.collector.sampleProcesses().map { ($0.pid, $0.identity) }
+                    }
+                    try Task.checkCancellation()
                     let identities = Dictionary(baseline, uniquingKeysWith: { _, last in last })
                     let rates = try await self.sampleNetwork(self.preferences.refreshInterval.seconds)
                     try Task.checkCancellation()
-                    self.networkRates = Dictionary(rates.compactMap { pid, rate in
-                        guard let identity = identities[pid], (try? ProcessIdentity.current(pid: pid)) == identity else { return nil }
-                        return (identity, rate)
-                    }, uniquingKeysWith: { _, last in last })
+                    var mergedIdentities = identities
+                    for usage in self.usages {
+                        mergedIdentities[usage.pid] = usage.identity
+                    }
+                    let resolved = await self.collector.resolveNetworkIdentities(rates: rates, baseline: mergedIdentities)
+                    try Task.checkCancellation()
+                    self.networkRates = resolved
                     self.networkState = .ready
                     for index in self.usages.indices { self.usages[index].network = self.networkRates[self.usages[index].identity] }
                     self.rebuildRows(keepOrder: self.isPointerInList)
@@ -515,19 +627,18 @@ final class ProcessMonitor {
         portSelection = portSelection == id ? nil : id
     }
 
-    func setHovered(_ id: AnyHashable, _ inside: Bool) {
-        if inside {
-            if hoveredRowID != id { hoveredRowID = id }
-        } else if hoveredRowID == id {
-            hoveredRowID = nil
+    var hasSelection: Bool {
+        if tab == .ports {
+            guard let portSelection else { return false }
+            return portRows.first(where: { $0.id == portSelection })?.identity != nil
         }
+        guard let selection else { return false }
+        return rows.contains { $0.identity == selection }
     }
-
-    var hasSelection: Bool { selectedTarget != nil }
 
     /// Esc backs out of settings, the explanation, force-quit confirmation, selection, then search.
     var canCancel: Bool {
-        isShowingSettings || isExplainingSystemAccess || confirmingForceQuit != nil || hasSelection || !query.isEmpty
+        isShowingSettings || isExplainingSystemAccess || confirmingForceQuit != nil || selection != nil || portSelection != nil || !query.isEmpty
     }
 
     func cancel() {
@@ -547,7 +658,7 @@ final class ProcessMonitor {
 
     /// Ports a process holds, for the details card.
     func ports(heldBy pid: pid_t) -> [PortBinding] {
-        allPorts.filter { $0.pid == pid }
+        portsByPID[pid] ?? []
     }
 
     // MARK: Termination
@@ -744,9 +855,20 @@ final class ProcessMonitor {
     func icon(forAppBundle appBundlePath: String?) -> NSImage {
         let key = appBundlePath ?? "generic"
         if let cached = iconCache[key] { return cached }
-        let image = appBundlePath.map { NSWorkspace.shared.icon(forFile: $0) }
+        if iconCache.count >= 256 { iconCache.removeAll(keepingCapacity: true) }
+        let raw = appBundlePath.map { NSWorkspace.shared.icon(forFile: $0) }
             ?? NSWorkspace.shared.icon(for: .unixExecutable)
-        iconCache[key] = image
+        let rasterized = Self.rasterizeIcon(raw, size: NSSize(width: 32, height: 32))
+        iconCache[key] = rasterized
+        return rasterized
+    }
+
+    private static func rasterizeIcon(_ source: NSImage, size: NSSize) -> NSImage {
+        let image = NSImage(size: size, flipped: false) { rect in
+            source.draw(in: rect, from: .zero, operation: .copy, fraction: 1)
+            return true
+        }
+        image.isTemplate = source.isTemplate
         return image
     }
 }

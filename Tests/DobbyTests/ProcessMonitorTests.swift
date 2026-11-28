@@ -275,6 +275,54 @@ import Testing
         #expect(monitor.confirmingForceQuit == target)
         monitor.stop()
     }
+
+    @Test func toggleSortChangesOrderAndTabSwitchResetsSort() async {
+        let snapshots = [
+            ProcessSnapshot(pid: 20, startTime: 100, name: "alpha", path: "/bin/alpha", uid: getuid(), cpuTimeNanos: 100, memoryBytes: 100),
+            ProcessSnapshot(pid: 10, startTime: 100, name: "zeta", path: "/bin/zeta", uid: getuid(), cpuTimeNanos: 100, memoryBytes: 500),
+        ]
+        let monitor = ProcessMonitor(sampleProcesses: { snapshots }, scanSockets: { [] })
+        monitor.start()
+        defer { monitor.stop() }
+        await monitor.sample(publish: true)
+        #expect(monitor.rows.map(\.pid) == [20, 10])
+
+        monitor.toggleSort(.name)
+        #expect(monitor.sort == .nameAscending)
+        #expect(monitor.rows.map(\.pid) == [20, 10])
+        monitor.toggleSort(.name)
+        #expect(monitor.sort == .nameDescending)
+        #expect(monitor.rows.map(\.pid) == [10, 20])
+
+        monitor.toggleSort(.pid)
+        #expect(monitor.sort == .pidAscending)
+        #expect(monitor.rows.map(\.pid) == [10, 20])
+
+        monitor.tab = .memory
+        #expect(monitor.sort == .metricDescending)
+        #expect(monitor.rows.map(\.pid) == [10, 20])
+    }
+
+    @Test func portsByPIDAndCountsStayInSync() async {
+        let snapshots = [
+            ProcessSnapshot(pid: 10, startTime: 100, name: "srv", path: "/bin/srv", uid: getuid(), cpuTimeNanos: 100, memoryBytes: 100),
+        ]
+        let sockets = [
+            SocketEntry(pid: 10, proto: .tcp, address: "*", port: 8080),
+            SocketEntry(pid: 10, proto: .tcp, address: "127.0.0.1", port: 3000),
+            SocketEntry(pid: 99, proto: .udp, address: "127.0.0.1", port: 5353),
+        ]
+        let monitor = ProcessMonitor(sampleProcesses: { snapshots }, scanSockets: { sockets })
+        monitor.start()
+        defer { monitor.stop() }
+        await monitor.sample(publish: true)
+
+        #expect(monitor.totalPortCount == 3)
+        #expect(monitor.totalNetworkPortCount == 1)
+        #expect(monitor.ports(heldBy: 10).map(\.port) == [3000, 8080])
+        #expect(monitor.ports(heldBy: 99).map(\.port) == [5353])
+        #expect(monitor.ports(heldBy: 123).isEmpty)
+    }
 }
 
 private enum TestFailure: Error { case failed }

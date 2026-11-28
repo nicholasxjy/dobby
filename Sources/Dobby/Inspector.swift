@@ -26,6 +26,7 @@ struct InspectorModel {
     let title: String
     let subtitle: String
     let stats: [Stat]
+    let path: String?
     let note: String
     let noteStyle: NoteStyle
     let isProtected: Bool
@@ -42,22 +43,29 @@ extension InspectorModel {
         var actions: [Action] = []
         if let path = row.path { actions.append(.reveal(row.appBundlePath ?? path)) }
         actions.append(.copy(label: "Copy PID", text: String(row.pid)))
+        let stats: [Stat] = if metric == .network {
+            [
+                Stat(label: "Upload", value: row.network.map { UsageFormat.rate($0.upload) } ?? "—"),
+                Stat(label: "Download", value: row.network.map { UsageFormat.rate($0.download) } ?? "—"),
+                Stat(label: "CPU", value: UsageFormat.percent(row.cpuPercent), isWarning: cpuHeat != .normal),
+                Stat(label: "Memory", value: UsageFormat.bytes(row.memoryBytes), isWarning: memoryHeat != .normal),
+            ]
+        } else {
+            [
+                Stat(label: "CPU", value: UsageFormat.percent(row.cpuPercent), isWarning: cpuHeat != .normal),
+                Stat(label: "Memory", value: UsageFormat.bytes(row.memoryBytes), isWarning: memoryHeat != .normal),
+                Stat(label: "User", value: row.ownerName ?? "—"),
+                Stat(label: "Ports", value: ports.isEmpty ? "None" : ports.map { ":\($0.port)" }.joined(separator: " ")),
+            ]
+        }
         self.init(
             identity: row.identity,
             name: row.name,
             icon: icon,
             title: row.name,
             subtitle: subtitle,
-            stats: [
-                metric == .network
-                    ? Stat(label: "Upload", value: row.network.map { UsageFormat.rate($0.upload) } ?? "—")
-                    : Stat(label: "CPU", value: UsageFormat.percent(row.cpuPercent), isWarning: cpuHeat != .normal),
-                metric == .network
-                    ? Stat(label: "Download", value: row.network.map { UsageFormat.rate($0.download) } ?? "—")
-                    : Stat(label: "Memory", value: UsageFormat.bytes(row.memoryBytes), isWarning: memoryHeat != .normal),
-                Stat(label: "User", value: row.ownerName ?? "—"),
-                Stat(label: "Ports", value: ports.isEmpty ? "None" : ports.map { ":\($0.port)" }.joined(separator: " ")),
-            ],
+            stats: stats,
+            path: isConfirming ? nil : row.path,
             note: isConfirming ? "Sends SIGKILL right away. Unsaved work in \(row.name) is lost." : row.path ?? "Executable path unavailable",
             noteStyle: isConfirming ? .critical : .path,
             isProtected: isProtected,
@@ -96,6 +104,7 @@ extension InspectorModel {
                 Stat(label: "User", value: binding.ownerName ?? "—"),
                 Stat(label: "Also holds", value: others.isEmpty ? "None" : others.joined(separator: " ")),
             ],
+            path: nil,
             note: note,
             noteStyle: isConfirming ? .critical : isNetwork ? .warning : .plain,
             isProtected: isProtected,
@@ -113,10 +122,12 @@ struct InspectorCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
-                AppIcon(image: model.icon, size: 30)
+                AppIcon(image: model.icon, size: 28)
+                    .frame(width: 36, height: 36)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.surfaceMuted))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.title)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13.5, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(model.subtitle)
@@ -131,19 +142,19 @@ struct InspectorCard: View {
                     monitor.portSelection = nil
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8.5, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.secondary)
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(Palette.fill))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(IconButtonStyle(cornerRadius: 11))
                 .help("Close (Esc)")
                 .accessibilityLabel("Close details")
             }
 
             HStack(alignment: .top, spacing: 8) {
                 ForEach(model.stats, id: \.label) { stat in
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(stat.label)
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
@@ -157,17 +168,11 @@ struct InspectorCard: View {
                     .help("\(stat.label): \(stat.value)")
                 }
             }
-            .padding(.vertical, 7)
-            .overlay(alignment: .top) { Hairline() }
-            .overlay(alignment: .bottom) { Hairline() }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.surfaceMuted))
 
-            Text(model.note)
-                .font(model.noteStyle == .path ? .system(size: 10.5, design: .monospaced) : .system(size: 11))
-                .foregroundStyle(noteColor)
-                .lineLimit(model.noteStyle == .path ? 1 : 2)
-                .fixedSize(horizontal: false, vertical: true)
-                .truncationMode(model.noteStyle == .path ? .middle : .tail)
-                .help(model.note)
+            noteBanner
 
             if model.identity == nil {
                 Text("Process identity unavailable. Wait for the list to refresh before quitting it.")
@@ -180,7 +185,7 @@ struct InspectorCard: View {
                     .lineLimit(1)
                     .padding(.horizontal, 9)
                     .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Palette.fill))
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.fill))
             } else {
                 HStack(spacing: 6) {
                     ForEach(Array(model.actions.enumerated()), id: \.offset) { _, action in
@@ -190,8 +195,8 @@ struct InspectorCard: View {
                     Button("Quit") {
                         if let identity = model.identity { monitor.quit(identity: identity, name: model.name) }
                     }
-                        .buttonStyle(FlatButtonStyle())
-                        .help("Quit normally; apps can save their data first (⌘⌫)")
+                    .buttonStyle(FlatButtonStyle())
+                    .help("Quit normally; apps can save their data first (⌘⌫)")
                     Button(model.isConfirmingForceQuit ? "Confirm Force Quit" : "Force Quit") {
                         if let identity = model.identity { monitor.forceQuit(identity: identity, name: model.name) }
                     }
@@ -204,23 +209,71 @@ struct InspectorCard: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 10)
+        .padding(.top, 11)
         .padding(.bottom, 11)
         .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Palette.raised)
         )
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.border))
-        .elevated(cornerRadius: 11, depth: 2)
-        .padding(.horizontal, 6)
-        .padding(.bottom, 6)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.border))
+        .elevated(cornerRadius: 12, depth: 2)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
     }
 
-    private var noteColor: Color {
+    @ViewBuilder private var noteBanner: some View {
         switch model.noteStyle {
-        case .path, .plain: .secondary
-        case .warning: Palette.warning
-        case .critical: Palette.critical
+        case .critical:
+            Label(model.note, systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Palette.critical)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.criticalSoft))
+        case .warning:
+            Label(model.note, systemImage: "info.circle")
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.warningSoft))
+        case .plain:
+            Text(model.note)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        case .path:
+            HStack(spacing: 6) {
+                Text(model.note)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let path = model.path {
+                    Button {
+                        Pasteboard.copy(path)
+                        monitor.show("Path copied", isError: false)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                    }
+                    .buttonStyle(IconButtonStyle(cornerRadius: 4))
+                    .help("Copy executable path")
+                    .accessibilityLabel("Copy executable path")
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.surfaceMuted))
+            .help(model.note)
         }
     }
 
@@ -244,7 +297,7 @@ struct InspectorCard: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .frame(width: 28, height: 26)
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.border))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Palette.border))
                 .contentShape(Rectangle())
         }
         .buttonStyle(IconButtonStyle())
