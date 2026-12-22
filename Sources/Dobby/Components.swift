@@ -9,26 +9,20 @@ final class HoverFlag: ObservableObject {
     @Published var isHovered = false
 }
 
-/// Option 1C Liquid Glass palette: native glass shell & chrome paired with stabilized high-contrast
-/// data plates so dense rows, tabular numerals, and alerts stay crisp over any wallpaper.
+/// Shared surfaces for the native glass panel and its reading areas.
 enum Palette {
-    /// Solid backdrop used only when Reduce Transparency is enabled.
+    /// Solid backing for increased contrast, reduced transparency and bitmap rendering.
     static let opaqueBackground = dynamic(light: 0xF0F2F6, dark: 0x16161A)
     /// Stabilized plate for dense tables and graphs (opaque variant under Reduce Transparency / Increase Contrast).
     static let dataPlate = dynamic(light: 0xFFFFFF, dark: 0x1B1B20, lightAlpha: 0.90, darkAlpha: 0.86)
     static let dataPlateOpaque = dynamic(light: 0xFFFFFF, dark: 0x202026)
-    /// Subtle backing for unselected vital tiles and toolbar elements.
-    static let tilePlate = dynamic(light: 0xFFFFFF, dark: 0x1B1B20, lightAlpha: 0.72, darkAlpha: 0.68)
-    /// Slightly higher-contrast backing for the floating inspector card.
-    static let inspectorPlate = dynamic(light: 0xFFFFFF, dark: 0x222228, lightAlpha: 0.94, darkAlpha: 0.91)
-    /// Frosted backing for footer hints & Settings header/footer so text clears WCAG >= 4.5:1 even over neon stripes.
-    static let footerPlate = dynamic(light: 0xFFFFFF, dark: 0x18181D, lightAlpha: 0.82, darkAlpha: 0.80)
+    /// Keep labels readable on the glass shell while letting the desktop tint the controls.
+    static let chrome = dynamic(light: 0xF4F7FC, dark: 0x171A21, lightAlpha: 0.66, darkAlpha: 0.62)
     static let surfaceMuted = dynamic(light: 0x000000, dark: 0x000000, lightAlpha: 0.048, darkAlpha: 0.28)
     /// Active segments and subtle elevated chips.
     static let raised = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.96, darkAlpha: 0.18)
     static let hairline = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.11)
     static let border = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.14, darkAlpha: 0.17)
-    static let specular = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.62, darkAlpha: 0.18)
     static let fill = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.055, darkAlpha: 0.085)
     static let hover = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.055, darkAlpha: 0.09)
     static let track = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.13)
@@ -39,16 +33,17 @@ enum Palette {
     static let selectedPill = selection.mix(with: .white, by: 0.08, in: .device)
 
     // Module semantic colors
-    static let user = dynamic(light: 0x1D6CE0, dark: 0x5CA2FF)
+    static let user = dynamic(light: 0x1264CF, dark: 0x64ADFF)
+    static let kernel = dynamic(light: 0x8345CF, dark: 0xC298FF)
     static let system = dynamic(light: 0xE03E44, dark: 0xFF6B70)
-    static let memory = dynamic(light: 0x188656, dark: 0x3DD68C)
+    static let memory = dynamic(light: 0x10734B, dark: 0x3DD68C)
     static let ports = dynamic(light: 0x4560E8, dark: 0x7E96FF)
     static let networkUp = dynamic(light: 0x6F4CE8, dark: 0xA78BFA)
 
     /// High-contrast section heading color that stays crisp on both light and dark glass surfaces.
     static let sectionLabel = dynamic(light: 0x4A4B54, dark: 0xD6D7DE)
     /// Orange for text; darker in light mode so small text stays readable.
-    static let warning = dynamic(light: 0x9A4D00, dark: 0xFFC44D)
+    static let warning = dynamic(light: 0x853F00, dark: 0xFFC44D)
     /// Orange for bars, dots, badges, and fills.
     static let warningFill = dynamic(light: 0xD97706, dark: 0xFFB224)
     static let warningSoft = dynamic(light: 0xD97706, dark: 0xFFB224, lightAlpha: 0.14, darkAlpha: 0.18)
@@ -56,7 +51,6 @@ enum Palette {
     /// White confirmation text needs a deeper red than the warning text on a dark panel.
     static let destructiveFill = dynamic(light: 0xBE1E2D, dark: 0xC02436)
     static let criticalSoft = dynamic(light: 0xE5484D, dark: 0xFF6369, lightAlpha: 0.14, darkAlpha: 0.20)
-    static let accentSoft = Color.accentColor.opacity(0.14)
 
     private static let labelInk = dynamic(light: 0x000000, dark: 0xFFFFFF)
 
@@ -77,16 +71,8 @@ enum Palette {
         (reduceTransparency || highContrast) ? dataPlateOpaque : dataPlate
     }
 
-    static func tileFill(reduceTransparency: Bool, highContrast: Bool = false) -> Color {
-        (reduceTransparency || highContrast) ? dataPlateOpaque : tilePlate
-    }
-
-    static func inspectorFill(reduceTransparency: Bool, highContrast: Bool = false) -> Color {
-        (reduceTransparency || highContrast) ? dataPlateOpaque : inspectorPlate
-    }
-
-    static func footerFill(reduceTransparency: Bool, highContrast: Bool = false) -> Color {
-        (reduceTransparency || highContrast) ? opaqueBackground : footerPlate
+    static func chromeFill(opaque: Bool) -> Color {
+        opaque ? opaqueBackground : chrome
     }
 
     private static func dynamic(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat? = nil) -> Color {
@@ -104,7 +90,7 @@ enum Palette {
     }
 }
 
-/// Option 2B colored squircle badge (System Settings / Control Center feel).
+/// Settings and permission icons use the same optical weight at each size.
 struct SquircleIconBadge: View {
     let symbol: String
     let color: Color
@@ -212,7 +198,8 @@ struct SegmentedMeter: View {
                 x += width
             }
         }
-        .frame(height: 4)
+        .frame(height: 3)
+        .accessibilityHidden(true)
     }
 }
 
@@ -229,82 +216,93 @@ extension EnvironmentValues {
     }
 }
 
-/// One of the headline tiles that double as the view switcher.
+/// Each metric has an equal share of the switcher. Only the active control carries glass.
 struct VitalTile: View {
     let title: String
     let symbol: String
     let accentColor: Color
     let value: String
     let detail: String
-    var detailColor: Color = .secondary
+    var detailColor: Color = Palette.sectionLabel
     let segments: [SegmentedMeter.Segment]
     let isSelected: Bool
     let action: () -> Void
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.rendersOffscreenSnapshot) private var rendersOffscreenSnapshot
+    @Environment(\.rendersOffscreenSnapshot) private var snapshot
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var hover = HoverFlag()
 
-    var body: some View {
-        let highContrast = contrast == .increased
-        let shape = RoundedRectangle(cornerRadius: PanelChrome.cardCornerRadius, style: .continuous)
-        let inner = VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                SquircleIconBadge(symbol: symbol, color: accentColor, size: 18, symbolSize: 9.5, isActive: isSelected)
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            Text(value)
-                .font(.system(size: 16.5, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .frame(height: 21, alignment: .leading)
-            SegmentedMeter(segments: segments)
-            Text(detail)
-                .font(.system(size: 10.2, weight: .medium).monospacedDigit())
-                .foregroundStyle(detailColor)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var shape: RoundedRectangle {
+        PanelChrome.card
+    }
 
+    var body: some View {
         Button(action: action) {
-            if reduceTransparency || highContrast || rendersOffscreenSnapshot {
-                inner
-                    .background(shape.fill(isSelected ? Palette.dataPlateOpaque : (hover.isHovered ? Palette.hover : Palette.tileFill(reduceTransparency: true))))
-                    .overlay(shape.strokeBorder(isSelected ? accentColor.opacity(0.65) : Palette.hairline, lineWidth: isSelected ? 1.2 : 0.75))
-                    .contentShape(shape)
-            } else if isSelected {
-                inner
-                    .background(shape.fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.78)))
-                    .glassEffect(.regular.tint(accentColor.opacity(0.14)).interactive(), in: shape)
-                    .overlay(shape.strokeBorder(accentColor.opacity(0.48), lineWidth: 1))
-                    .contentShape(shape)
+            if !isSelected {
+                label.background(hover.isHovered ? Palette.hover : Color.clear, in: shape)
+            } else if snapshot || reduceTransparency || contrast == .increased {
+                label.background(Palette.dataPlateOpaque, in: shape)
+                    .overlay(shape.strokeBorder(Palette.tintedLabel(accentColor), lineWidth: contrast == .increased ? 2 : 1))
             } else {
-                inner
-                    .background(shape.fill(hover.isHovered ? Palette.dataPlate.opacity(0.86) : Palette.tileFill(reduceTransparency: false)))
-                    .overlay(shape.strokeBorder(hover.isHovered ? Palette.border : Palette.hairline, lineWidth: 0.65))
-                    .contentShape(shape)
+                label.background(Palette.raised, in: shape)
+                    .glassEffect(.regular.tint(accentColor.opacity(0.20)).interactive(), in: shape)
+                    .overlay(shape.strokeBorder(accentColor.opacity(0.72), lineWidth: 1))
             }
         }
         .buttonStyle(.plain)
         .onHover { hover.isHovered = $0 }
+        .animation(reduceMotion ? nil : PanelMotion.feedback, value: hover.isHovered)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(value), \(detail)")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.tintedLabel(accentColor))
+                    .frame(width: 16)
+                Text(title)
+                    .font(PanelType.control)
+                    .foregroundStyle(isSelected ? Color.primary : Palette.sectionLabel)
+            }
+            .frame(height: 16)
+            metricValue
+                .frame(height: 24)
+            SegmentedMeter(segments: segments)
+                .padding(.vertical, 1)
+            Text(detail)
+                .font(PanelType.caption.monospacedDigit())
+                .foregroundStyle(detailColor)
+                .minimumScaleFactor(0.88)
+                .frame(height: 13)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(shape)
+    }
+
+    private var metricValue: some View {
+        let parts = value.split(separator: " ", maxSplits: 1)
+        let unit = parts.count == 2 ? " \(parts[1])" : ""
+        return Text("\(Text(String(parts.first ?? "")).font(PanelType.metric))\(Text(unit).font(PanelType.control))")
+            .monospacedDigit()
+            .minimumScaleFactor(0.78)
+            .foregroundStyle(.primary)
     }
 }
 
-/// A small rounded label: "Admin", "Paused", "LAN".
+/// Compact status indicator in the table header.
 struct Badge: View {
     let text: String
     var symbol: String?
-    var foreground: Color = .secondary
+    var foreground: Color = Palette.sectionLabel
     var background: Color = Palette.fill
 
     var body: some View {
@@ -328,7 +326,7 @@ struct KeyCap: View {
     var body: some View {
         Text(key)
             .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Palette.sectionLabel)
             .padding(.horizontal, 4.5)
             .frame(height: 16)
             .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Palette.fill))
@@ -348,7 +346,7 @@ struct PillSegments<Value: Hashable>: View {
 
     let options: [Option]
     let selection: Value
-    var height: CGFloat = 30
+    var height: CGFloat = PanelChrome.controlHeight
     var fillsWidth = false
     var usesPlate = true
     let select: (Value) -> Void
@@ -387,12 +385,13 @@ struct PillSegments<Value: Hashable>: View {
                     } else if let symbol = option.symbol {
                         Image(systemName: symbol)
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(option.symbolColor ?? (isSelected ? Color.primary : Color.secondary))
+                            .foregroundStyle(option.symbolColor ?? (isSelected ? Color.primary : Palette.sectionLabel))
                     }
                     Text(option.title)
                 }
-                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .font(PanelType.control)
+                .foregroundStyle(isSelected ? Color.primary : Palette.sectionLabel)
+                .lineLimit(1)
                 .padding(.horizontal, 9)
                 .frame(maxWidth: fillsWidth ? .infinity : nil, maxHeight: .infinity)
                 .background {
@@ -410,23 +409,6 @@ struct PillSegments<Value: Hashable>: View {
             .onHover { hover.isHovered = $0 }
             .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             .accessibilityValue(option.isBusy ? "In progress" : "")
-        }
-    }
-}
-
-extension View {
-    /// A soft drop shadow made of offset, unblurred layers to avoid offscreen blur buffers.
-    func elevated(cornerRadius: CGFloat, depth: CGFloat = 1) -> some View {
-        background {
-            ZStack {
-                RoundedRectangle(cornerRadius: cornerRadius + 1, style: .continuous)
-                    .fill(Color.black.opacity(0.035))
-                    .padding(-1)
-                    .offset(y: 2 * depth)
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.black.opacity(0.05))
-                    .offset(y: depth)
-            }
         }
     }
 }
@@ -472,19 +454,24 @@ struct HistoryGraph: View {
 
     var body: some View {
         Canvas { context, size in
-            for level in [0.25, 0.5, 0.75] {
+            let inset: CGFloat = 3
+            let width = max(0, size.width - 2 * inset)
+            let height = max(0, size.height - 2 * inset)
+            func y(_ value: Double) -> CGFloat {
+                inset + height * (1 - CGFloat(min(max(value, 0), 1)))
+            }
+            for level in [0.0, 0.5, 1.0] {
                 var grid = Path()
-                let y = (size.height * (1 - level)).rounded() + 0.5
-                grid.move(to: CGPoint(x: 0, y: y))
-                grid.addLine(to: CGPoint(x: size.width, y: y))
-                context.stroke(grid, with: .color(Palette.hairline), lineWidth: 1)
+                let lineY = y(level).rounded() + 0.5
+                grid.move(to: CGPoint(x: inset, y: lineY))
+                grid.addLine(to: CGPoint(x: width + inset, y: lineY))
+                context.stroke(grid, with: .color(Palette.border), style: StrokeStyle(lineWidth: 0.75, dash: level == 0 ? [] : [3, 3]))
             }
 
-            let count = series.map(\.values.count).min() ?? 0
-            guard count > 1 else { return }
-            let step = size.width / CGFloat(max(capacity - 1, 1))
-            func x(_ index: Int) -> CGFloat { size.width - CGFloat(count - 1 - index) * step }
-            func y(_ value: Double) -> CGFloat { size.height * (1 - CGFloat(min(max(value, 0), 1))) }
+            let count = min(capacity, series.map(\.values.count).min() ?? 0)
+            guard count > 0 else { return }
+            let step = width / CGFloat(max(capacity - 1, 1))
+            func x(_ index: Int) -> CGFloat { inset + width - CGFloat(count - 1 - index) * step }
 
             var baseline = [Double](repeating: 0, count: count)
             for item in series {
@@ -505,12 +492,13 @@ struct HistoryGraph: View {
                 var line = Path()
                 line.move(to: CGPoint(x: x(0), y: y(top[0])))
                 for index in 1..<count { line.addLine(to: CGPoint(x: x(index), y: y(top[index]))) }
-                context.stroke(line, with: .color(item.color), lineWidth: 1.5)
+                context.stroke(line, with: .color(item.color), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                let tip = CGRect(x: x(count - 1) - 2.5, y: y(top[count - 1]) - 2.5, width: 5, height: 5)
+                context.fill(Path(ellipseIn: tip), with: .color(item.color))
                 baseline = top
             }
         }
-        .background(Palette.surfaceMuted)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 
@@ -570,15 +558,31 @@ struct FlatButtonStyle: ButtonStyle {
     }
 }
 
-/// The panel's outline; matches `NSGlassEffectView.cornerRadius` for clean concentric geometry.
+enum PanelType {
+    static let metric = Font.system(size: 20, weight: .semibold, design: .rounded)
+    static let title = Font.system(size: 14, weight: .semibold)
+    static let body = Font.system(size: 13)
+    static let control = Font.system(size: 12, weight: .semibold)
+    static let caption = Font.system(size: 11, weight: .medium)
+    static let value = Font.system(size: 12, weight: .semibold).monospacedDigit()
+}
+
+enum PanelMotion {
+    static let feedback = Animation.easeOut(duration: 0.12)
+    static let reveal = Animation.smooth(duration: 0.18, extraBounce: 0)
+}
+
+/// Match the AppKit glass radius and keep inset surfaces concentric.
 enum PanelChrome {
-    static let width: CGFloat = 448
+    static let width: CGFloat = 464
     static let height: CGFloat = 648
     static let size = CGSize(width: width, height: height)
-    static let cornerRadius: CGFloat = 18
-    static let cardCornerRadius: CGFloat = 12
-    static let inspectorCornerRadius: CGFloat = 14
+    static let inset: CGFloat = 10
+    static let cornerRadius: CGFloat = 24
+    static let cardCornerRadius = cornerRadius - inset
+    static let controlHeight: CGFloat = 30
     static let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    static let card = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
 }
 
 /// Reports whether the hosting window is on screen. The panel keeps its content alive between

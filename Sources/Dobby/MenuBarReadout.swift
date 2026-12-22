@@ -18,8 +18,7 @@ final class MenuBarStatsSettings {
     }
 }
 
-/// Draws the menu bar readout (Option 3C): crisp adaptive label digits paired with semantic colored
-/// SF Symbols, and translucent rounded amber alert pills around memory pressure or new LAN port counts.
+/// Adaptive digits and semantic symbols. An amber capsule marks pressure or a new LAN port.
 /// Hides the redundant leading gauge icon when live stats are shown, and locks every column width so
 /// values from `0%`–`100%`, `0`–`999`, `1k+`–`99k+`, `0 B/s`–`1024 MB/s`, and alert toggles produce 0.0 pt horizontal jitter.
 /// Port counts >= 1,000 are compactly formatted and draw-time fitted so text can never overlap the icon;
@@ -36,12 +35,13 @@ enum MenuBarReadout {
     static let appSymbol = "gauge.with.dots.needle.50percent"
 
     private static let height: CGFloat = 22
+    nonisolated private static let gap: CGFloat = 5
     private static let iconTextGap: CGFloat = 2.5
-    private static let pillPadding: CGFloat = 4.5
-    private static let valueFontSize: CGFloat = 11.5
+    private static let pillPadding: CGFloat = 4
+    private static let valueFontSize: CGFloat = 12
     private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: valueFontSize, weight: .semibold)
     private static let networkValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9.0, weight: .semibold)
-    private static let networkUnitFont = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .medium)
+    private static let networkUnitFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
 
     static let appIcon: NSImage = {
         let image = symbol(appSymbol, NSImage.SymbolConfiguration(pointSize: 15, weight: .medium))
@@ -50,14 +50,14 @@ enum MenuBarReadout {
         return image
     }()
 
-    private static let cpuIcon = symbol("cpu", NSImage.SymbolConfiguration(pointSize: 11.2, weight: .semibold))
-    private static let memoryIcon = symbol("memorychip", NSImage.SymbolConfiguration(pointSize: 11.2, weight: .semibold))
-    private static let portsIcon = symbol("network", NSImage.SymbolConfiguration(pointSize: 11.0, weight: .semibold))
+    private static let cpuIcon = symbol("cpu", NSImage.SymbolConfiguration(pointSize: 12, weight: .medium))
+    private static let memoryIcon = symbol("memorychip", NSImage.SymbolConfiguration(pointSize: 12, weight: .medium))
+    private static let portsIcon = symbol("network", NSImage.SymbolConfiguration(pointSize: 11.5, weight: .medium))
     private static let uploadIcon = symbol("arrow.up", NSImage.SymbolConfiguration(pointSize: 7.5, weight: .bold))
     private static let downloadIcon = symbol("arrow.down", NSImage.SymbolConfiguration(pointSize: 7.5, weight: .bold))
 
     private static let cpuIconWidth: CGFloat = 12.5
-    private static let memoryIconWidth: CGFloat = 13.0
+    private static let memoryIconWidth: CGFloat = 14.0
     private static let portsIconWidth: CGFloat = 12.0
     private static let networkIconWidth: CGFloat = 8.0
 
@@ -84,12 +84,11 @@ enum MenuBarReadout {
         if items.contains(.network) {
             segments.append(networkWidth)
         }
-        let gap: CGFloat = 5.0
         let total = segments.reduce(0, +) + gap * CGFloat(max(segments.count - 1, 0))
         return ceil(total)
     }
 
-    /// Formats port counts compactly so values >= 1,000 stay legible inside the fixed 23 pt slot.
+    /// Formats port counts compactly so values >= 1,000 stay legible inside the reserved slot.
     /// Exact counts remain in `summary.description` (tooltip / VoiceOver) and the panel UI.
     nonisolated static func formattedPorts(_ raw: String) -> String {
         guard let count = Int(raw), count >= 1_000 else { return raw }
@@ -108,7 +107,7 @@ enum MenuBarReadout {
         var x: CGFloat = 0
         var needsGap = false
         func addGapIfNeeded() {
-            if needsGap { x += 5.0 }
+            if needsGap { x += gap }
             needsGap = true
         }
         if items.contains(.cpu) {
@@ -171,22 +170,22 @@ enum MenuBarReadout {
             let labelColor: NSColor = isHighlighted ? .white : (isDark ? .white : NSColor(white: 0.08, alpha: 1))
             let secondaryColor: NSColor = isHighlighted
                 ? NSColor.white.withAlphaComponent(0.84)
-                : labelColor.withAlphaComponent(0.68)
+                : labelColor.withAlphaComponent(0.80)
 
-            let cpuColor = Self.tint(light: 0x1D6CE0, dark: 0x62A8FF, isDark: isDark, highlighted: isHighlighted)
-            let memColor = Self.tint(light: 0x178757, dark: 0x42DC92, isDark: isDark, highlighted: isHighlighted)
+            let cpuColor = Self.tint(light: 0x1264CF, dark: 0x62A8FF, isDark: isDark, highlighted: isHighlighted)
+            let memColor = Self.tint(light: 0x10734B, dark: 0x42DC92, isDark: isDark, highlighted: isHighlighted)
             let portColor = Self.tint(light: 0x4560E8, dark: 0x849BFF, isDark: isDark, highlighted: isHighlighted)
             let upColor = Self.tint(light: 0x6F4CE8, dark: 0xB398FF, isDark: isDark, highlighted: isHighlighted)
-            let downColor = Self.tint(light: 0x1D6CE0, dark: 0x62A8FF, isDark: isDark, highlighted: isHighlighted)
+            let downColor = Self.tint(light: 0x1264CF, dark: 0x62A8FF, isDark: isDark, highlighted: isHighlighted)
             let alertColor = Self.tint(light: 0xD46800, dark: 0xFFB52E, isDark: isDark, highlighted: isHighlighted)
-            let alertTextColor: NSColor = isHighlighted ? .white : Self.tint(light: 0x9C4B00, dark: 0xFFD06A, isDark: isDark, highlighted: false)
+            let alertTextColor: NSColor = isHighlighted ? .white : Self.tint(light: 0x853F00, dark: 0xFFD06A, isDark: isDark, highlighted: false)
 
             let midY = height / 2
             var x: CGFloat = 0
             var needsGap = false
 
             func addGapIfNeeded() {
-                if needsGap { x += 5.0 }
+                if needsGap { x += Self.gap }
                 needsGap = true
             }
 
@@ -202,7 +201,7 @@ enum MenuBarReadout {
             func drawAlertPill(width: CGFloat, active: Bool) {
                 guard active else { return }
                 let pill = NSRect(x: x, y: midY - 8.5, width: width, height: 17)
-                let path = NSBezierPath(roundedRect: pill, xRadius: 5, yRadius: 5)
+                let path = NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2)
                 let fill = isHighlighted
                     ? NSColor.white.withAlphaComponent(0.24)
                     : alertColor.withAlphaComponent(isDark ? 0.24 : 0.16)
@@ -304,6 +303,10 @@ enum MenuBarReadout {
 
     /// Draws `icon` filled with `color` inside a transparency layer so only the symbol's pixels receive tint.
     nonisolated private static func drawTinted(_ icon: NSImage, color: NSColor, rect: NSRect) {
+        // Preserve the optical proportions of wide glyphs like memorychip in a fixed slot.
+        let scale = min(rect.width / max(1, icon.size.width), rect.height / max(1, icon.size.height))
+        let size = NSSize(width: icon.size.width * scale, height: icon.size.height * scale)
+        let rect = NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
         guard let context = NSGraphicsContext.current?.cgContext else {
             icon.draw(in: rect)
             return

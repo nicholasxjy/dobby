@@ -7,8 +7,6 @@ struct SettingsView: View {
     @Bindable var theme: ThemeSettings
     @Bindable private var menuBarStats = MenuBarStatsSettings.shared
     @Bindable private var preferences = PreferencesSettings.shared
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
     private let launchAtLogin = LaunchAtLoginSettings.shared
 
     var body: some View {
@@ -21,16 +19,16 @@ struct SettingsView: View {
                     general
                     systemProcesses
                 }
-                .padding(12)
+                .padding(.horizontal, PanelChrome.inset)
+                .padding(.vertical, 6)
             }
             footer
         }
     }
 
     private var header: some View {
-        let highContrast = contrast == .increased
-        return ZStack {
-            Text("Settings").font(.system(size: 13, weight: .semibold))
+        ZStack {
+            Text("Settings").font(PanelType.title)
             HStack {
                 Button {
                     monitor.isShowingSettings = false
@@ -44,7 +42,7 @@ struct SettingsView: View {
                     .padding(.horizontal, 8)
                     .frame(height: 28)
                 }
-                .buttonStyle(IconButtonStyle())
+                .buttonStyle(IconButtonStyle(cornerRadius: 14, backing: Palette.raised))
                 .help("Back (Esc)")
                 Spacer()
                 KeyCap(key: "esc")
@@ -53,8 +51,6 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 44)
-        .background(Palette.footerFill(reduceTransparency: reduceTransparency, highContrast: highContrast))
-        .overlay(alignment: .bottom) { Hairline() }
     }
 
     // MARK: Sections
@@ -81,7 +77,8 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         preview
                         HStack(spacing: 5) {
-                            Text("Items").foregroundStyle(.secondary)
+                            Text("Items").foregroundStyle(Palette.sectionLabel)
+                                .accessibilityAddTraits(.isHeader)
                             Spacer(minLength: 4)
                             ItemToggle(item: .cpu, title: "CPU", symbol: "cpu", color: Palette.user, items: $preferences.menuBarItems)
                             ItemToggle(item: .memory, title: "Memory", symbol: "memorychip", color: Palette.memory, items: $preferences.menuBarItems)
@@ -107,7 +104,7 @@ struct SettingsView: View {
         HStack {
             Text("Preview")
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.sectionLabel)
             Spacer()
             if preferences.menuBarItems.isEmpty {
                 HStack(spacing: 4) {
@@ -116,7 +113,7 @@ struct SettingsView: View {
                         .foregroundStyle(.primary)
                     Text("Icon only")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.sectionLabel)
                 }
             } else {
                 Image(nsImage: MenuBarReadout.image(for: monitor.menuBarSummary, items: preferences.menuBarItems))
@@ -147,10 +144,11 @@ struct SettingsView: View {
                     Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold))
                     Text(title)
                 }
-                .font(.system(size: 10.8, weight: .semibold))
+                .font(PanelType.caption)
+                .lineLimit(1)
                 .foregroundStyle(isOn ? Palette.tintedLabel(color) : Palette.sectionLabel)
                 .padding(.horizontal, 7.5)
-                .frame(height: 23)
+                .frame(height: 25)
                 .background(Capsule().fill(isOn ? Palette.tintedFill(color) : hover.isHovered ? Palette.hover : .clear))
                 .overlay(Capsule().strokeBorder(isOn ? color.opacity(0.35) : Palette.border, lineWidth: 0.75))
                 .contentShape(Capsule())
@@ -228,9 +226,9 @@ struct SettingsView: View {
                             .buttonStyle(FlatButtonStyle(tint: Palette.ports, soft: true))
                         }
                     }
-                    Text("Starts when you choose All users. Runs as root only until you switch back or quit Dobby. launchd, kernel_task, WindowServer and loginwindow can never be ended.")
+                    Text("All users runs a temporary helper as root. Choose Mine or quit Dobby to stop it. Dobby always protects launchd, kernel_task, WindowServer and loginwindow.")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.sectionLabel)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 12)
@@ -257,8 +255,7 @@ struct SettingsView: View {
     }
 
     private var footer: some View {
-        let highContrast = contrast == .increased
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             if let notice = monitor.notice {
                 Label {
                     Text(notice.text).foregroundStyle(notice.isError ? Palette.critical : .primary)
@@ -272,7 +269,7 @@ struct SettingsView: View {
             } else {
                 Text("Dobby \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")")
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.sectionLabel)
             }
             Spacer()
             Button {
@@ -280,7 +277,7 @@ struct SettingsView: View {
             } label: {
                 HStack(spacing: 6) {
                     Text("Quit Dobby")
-                    Text("⌘Q").foregroundStyle(.secondary)
+                    Text("⌘Q").foregroundStyle(Palette.sectionLabel)
                 }
             }
             .buttonStyle(FlatButtonStyle())
@@ -289,8 +286,6 @@ struct SettingsView: View {
         .padding(.leading, 14)
         .padding(.trailing, 8)
         .frame(height: 40)
-        .background(Palette.footerFill(reduceTransparency: reduceTransparency, highContrast: highContrast))
-        .overlay(alignment: .top) { Hairline() }
     }
 }
 
@@ -305,10 +300,10 @@ private struct SettingsSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                SquircleIconBadge(symbol: symbol, color: color, size: 17, symbolSize: 9)
+                SquircleIconBadge(symbol: symbol, color: color, size: 20, symbolSize: 11)
                 Text(title)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Palette.sectionLabel)
+                    .font(PanelType.control)
+                    .foregroundStyle(.primary)
                     .accessibilityAddTraits(.isHeader)
             }
             .padding(.leading, 3)
@@ -323,7 +318,7 @@ private struct Card<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: PanelChrome.cardCornerRadius, style: .continuous)
+        let shape = PanelChrome.card
         VStack(alignment: .leading, spacing: 0) { content }
             .background(shape.fill(Palette.cardFill(reduceTransparency: reduceTransparency, highContrast: contrast == .increased)))
             .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 0.75))
@@ -342,7 +337,7 @@ private struct LabeledSwitch: View {
             Toggle(title, isOn: $isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .controlSize(.small)
         }
     }
 }
@@ -354,11 +349,11 @@ private struct Row<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             content
-                .font(.system(size: 12.5))
+                .font(PanelType.body)
             if let detail {
                 Text(detail)
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.sectionLabel)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.trailing, 44)
             }

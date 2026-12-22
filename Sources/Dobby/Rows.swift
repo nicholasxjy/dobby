@@ -5,12 +5,12 @@ import SwiftUI
 // Column widths shared by rows and their headers.
 enum Column {
     static let pid: CGFloat = 48
-    static let bar: CGFloat = 36
-    static let value: CGFloat = 62
+    static let bar: CGFloat = 32
+    static let value: CGFloat = 72
     static let port: CGFloat = 48
     static let proto: CGFloat = 34
     static let reach: CGFloat = 58
-    static let network: CGFloat = 68
+    static let network: CGFloat = 70
     static let action: CGFloat = 22
     static let rowHeight: CGFloat = 32
 }
@@ -26,7 +26,7 @@ struct RowState: Equatable {
     var hasIdentity = true
 
     var primary: Color { isSelected ? .white : .primary }
-    var secondary: Color { isSelected ? .white.opacity(0.82) : .secondary }
+    var secondary: Color { isSelected ? .white : Palette.sectionLabel }
 }
 
 /// Rows hold values plus the monitor (a stable reference) instead of closures, so SwiftUI can skip
@@ -51,7 +51,7 @@ struct ProcessRow: View, @MainActor Equatable {
         let heat = Heat.forValue(value, metric: metric)
         let label = row.displayLabel(currentUID: currentUID)
         HStack(spacing: 8) {
-            AppIcon(image: icon, size: 20)
+            AppIcon(image: icon, size: 22)
             NameLabel(title: label.title, detail: label.detail, state: state)
             Spacer(minLength: 4)
             Text(String(row.pid))
@@ -69,7 +69,9 @@ struct ProcessRow: View, @MainActor Equatable {
                     width: Column.bar
                 )
                 Text(formatted(value))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .font(PanelType.value)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .foregroundStyle(state.isSelected ? .white : heat.textColor)
                     .frame(width: Column.value, alignment: .trailing)
             }
@@ -99,14 +101,12 @@ struct ProcessRow: View, @MainActor Equatable {
 
     private func networkValue(_ value: Double, label: String) -> some View {
         let isZero = value <= 0
-        let textColor: Color = if state.isSelected {
-            isZero ? .white.opacity(0.55) : .white
-        } else {
-            isZero ? Color.secondary.opacity(0.6) : .primary
-        }
+        let textColor: Color = state.isSelected ? .white : isZero ? Palette.sectionLabel : .primary
         return Text(UsageFormat.rate(value))
             .font(.system(size: 11.5, weight: isZero ? .regular : .semibold).monospacedDigit())
             .foregroundStyle(textColor)
+            .lineLimit(1)
+            .minimumScaleFactor(0.86)
             .frame(width: Column.network, alignment: .trailing)
             .accessibilityLabel("\(label): \(UsageFormat.rate(value))")
     }
@@ -224,15 +224,15 @@ struct ProcessColumnHeader: View {
         HStack(spacing: 8) {
             SortableHeaderLabel(
                 title: title,
-                arrow: nameArrow,
-                alignment: .leading
+                sortLabel: "Sort by process name, \(title)",
+                arrow: nameArrow
             ) { onSort(.name) }
             HeaderBadges(isAdminOn: isAdminOn, isPaused: isPaused)
             Spacer(minLength: 4)
             SortableHeaderLabel(
                 title: "PID",
-                arrow: pidArrow,
-                alignment: .trailing
+                sortLabel: "Sort by process ID",
+                arrow: pidArrow
             ) { onSort(.pid) }
             .frame(width: Column.pid, alignment: .trailing)
 
@@ -245,20 +245,24 @@ struct ProcessColumnHeader: View {
                         HStack(spacing: 3) {
                             Text("Download")
                             if let metricArrow {
-                                Image(systemName: metricArrow).font(.system(size: 8, weight: .bold))
+                                Image(systemName: metricArrow.symbol).font(.system(size: 8, weight: .bold))
                             }
                         }
-                        .foregroundStyle(metricArrow != nil ? Color.primary : Color.secondary)
+                        .foregroundStyle(metricArrow != nil ? Color.primary : Palette.sectionLabel)
                         .frame(width: Column.network, alignment: .trailing)
                     }
+                    .foregroundStyle(Palette.sectionLabel)
+                    .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Sort by combined upload and download")
+                .accessibilityValue(metricArrow?.label ?? "Unsorted")
             } else {
                 SortableHeaderLabel(
                     title: metric == .cpu ? "CPU" : "Memory",
-                    arrow: metricArrow,
-                    alignment: .trailing
+                    sortLabel: metric == .cpu ? "Sort by CPU usage" : "Sort by memory usage",
+                    arrow: metricArrow
                 ) { onSort(.metric) }
                 .frame(width: Column.bar + 8 + Column.value, alignment: .trailing)
             }
@@ -269,26 +273,26 @@ struct ProcessColumnHeader: View {
         .help(help)
     }
 
-    private var nameArrow: String? {
+    private var nameArrow: SortIndicator? {
         switch sort {
-        case .nameAscending: "chevron.up"
-        case .nameDescending: "chevron.down"
+        case .nameAscending: .ascending
+        case .nameDescending: .descending
         default: nil
         }
     }
 
-    private var pidArrow: String? {
+    private var pidArrow: SortIndicator? {
         switch sort {
-        case .pidAscending: "chevron.up"
-        case .pidDescending: "chevron.down"
+        case .pidAscending: .ascending
+        case .pidDescending: .descending
         default: nil
         }
     }
 
-    private var metricArrow: String? {
+    private var metricArrow: SortIndicator? {
         switch sort {
-        case .metricDescending: "chevron.down"
-        case .metricAscending: "chevron.up"
+        case .metricDescending: .descending
+        case .metricAscending: .ascending
         default: nil
         }
     }
@@ -302,10 +306,17 @@ struct ProcessColumnHeader: View {
     }
 }
 
+private enum SortIndicator {
+    case ascending, descending
+
+    var symbol: String { self == .ascending ? "chevron.up" : "chevron.down" }
+    var label: String { self == .ascending ? "Ascending" : "Descending" }
+}
+
 private struct SortableHeaderLabel: View {
     let title: String
-    let arrow: String?
-    let alignment: Alignment
+    let sortLabel: String
+    let arrow: SortIndicator?
     let action: () -> Void
 
     @StateObject private var hover = HoverFlag()
@@ -315,27 +326,29 @@ private struct SortableHeaderLabel: View {
             HStack(spacing: 3) {
                 Text(title)
                 if let arrow {
-                    Image(systemName: arrow).font(.system(size: 8, weight: .bold))
+                    Image(systemName: arrow.symbol).font(.system(size: 8, weight: .bold))
                 }
             }
-            .foregroundStyle(arrow != nil || hover.isHovered ? Color.primary : Color.secondary)
+            .foregroundStyle(arrow != nil || hover.isHovered ? Color.primary : Palette.sectionLabel)
+            .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover.isHovered = $0 }
+        .accessibilityLabel(sortLabel)
+        .accessibilityValue(arrow?.label ?? "Unsorted")
     }
 }
 
 struct PortColumnHeader: View {
     let isAdminOn: Bool
-    let isPaused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             Text("Port").frame(width: Column.port, alignment: .leading)
             Text("Proto").frame(width: Column.proto, alignment: .leading)
             Text("Process")
-            HeaderBadges(isAdminOn: isAdminOn, isPaused: isPaused)
+            HeaderBadges(isAdminOn: isAdminOn, isPaused: false)
             Spacer(minLength: 4)
             Text("PID").frame(width: Column.pid, alignment: .trailing)
             Text("Reach").frame(width: Column.reach, alignment: .trailing)
@@ -351,12 +364,15 @@ private struct HeaderBadges: View {
 
     var body: some View {
         if isAdminOn {
-            Badge(text: "Admin", symbol: "shield.fill", foreground: .accentColor, background: Palette.accentSoft)
+            Badge(text: "Admin", symbol: "shield.fill", foreground: Palette.tintedLabel(Palette.ports), background: Palette.tintedFill(Palette.ports))
                 .help("The admin helper is running. Choose Mine to stop it.")
         }
         if isPaused {
-            Badge(text: "Paused", symbol: "pause.fill")
-                .help("Rows hold still while the pointer is over the list")
+            Image(systemName: "pause.circle.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.sectionLabel)
+                .accessibilityLabel("Sorting paused, values still updating")
+                .help("Sorting pauses while the pointer is here. Values still update.")
         }
     }
 }
@@ -382,11 +398,11 @@ private struct RowTrailingAction: View {
                 }
                 .buttonStyle(.plain)
                 .help(quitHelp)
-                .accessibilityLabel("Quit")
+                .accessibilityLabel(quitHelp)
             } else if state.isProtected {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 9))
-                    .foregroundStyle(state.isSelected ? .white.opacity(0.75) : Color.secondary.opacity(0.65))
+                    .foregroundStyle(state.isSelected ? .white : Palette.sectionLabel)
                     .accessibilityLabel("Protected")
             }
         }
@@ -403,7 +419,7 @@ private struct NameLabel: View {
         // The title keeps its room; the detail truncates first.
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(title)
-                .font(.system(size: 12.5, weight: state.isSelected ? .medium : .regular))
+                .font(PanelType.body)
                 .foregroundStyle(state.primary)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -434,6 +450,8 @@ private struct RowChrome: ViewModifier {
             )
             .contentShape(Rectangle())
             .onTapGesture(perform: select)
+            .accessibilityElement(children: .combine)
+            .accessibilityAction(.default, select)
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }
@@ -441,11 +459,12 @@ private struct RowChrome: ViewModifier {
 private struct ColumnHeaderStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .font(PanelType.caption)
+            .foregroundStyle(Palette.sectionLabel)
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(height: 26)
+            .background(Palette.fill)
             .overlay(alignment: .bottom) { Hairline() }
     }
 }

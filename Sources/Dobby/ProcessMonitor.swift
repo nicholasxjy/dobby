@@ -190,13 +190,18 @@ final class ProcessMonitor {
         return seconds % 60 == 0 ? "\(seconds / 60) min" : String(format: "%.1f min", Double(seconds) / 60)
     }
 
-    /// The process the quit shortcuts and the action bar act on, from whichever tab is showing.
-    var selectedTarget: (identity: ProcessIdentity, name: String, icon: NSImage)? {
+    /// Only offer termination shortcuts when the inspector can offer the same action.
+    var selectedTarget: (identity: ProcessIdentity, name: String)? {
+        guard !isShowingSettings, !isExplainingSystemAccess else { return nil }
         if tab == .ports {
-            guard let row = portRows.first(where: { $0.id == portSelection }), let identity = row.identity else { return nil }
-            return (identity, row.name, icon(forAppBundle: row.appBundlePath))
+            guard let portSelection,
+                  let row = portRows.first(where: { $0.id == portSelection }),
+                  let identity = row.identity, !protectedPIDs.contains(identity.pid) else { return nil }
+            return (identity, row.name)
         }
-        return rows.first { $0.identity == selection }.map { ($0.identity, $0.name, icon(forAppBundle: $0.appBundlePath)) }
+        guard let selection, !protectedPIDs.contains(selection.pid),
+              let row = rows.first(where: { $0.identity == selection }) else { return nil }
+        return (selection, row.name)
     }
 
     // MARK: Sampling
@@ -625,15 +630,6 @@ final class ProcessMonitor {
 
     func togglePortSelection(_ id: PortBinding.ID) {
         portSelection = portSelection == id ? nil : id
-    }
-
-    var hasSelection: Bool {
-        if tab == .ports {
-            guard let portSelection else { return false }
-            return portRows.first(where: { $0.id == portSelection })?.identity != nil
-        }
-        guard let selection else { return false }
-        return rows.contains { $0.identity == selection }
     }
 
     /// Esc backs out of settings, the explanation, force-quit confirmation, selection, then search.

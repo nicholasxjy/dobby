@@ -118,24 +118,20 @@ extension InspectorModel {
 struct InspectorCard: View {
     let model: InspectorModel
     let monitor: ProcessMonitor
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: PanelChrome.inspectorCornerRadius, style: .continuous)
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                AppIcon(image: model.icon, size: 28)
-                    .frame(width: 36, height: 36)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.surfaceMuted))
+                AppIcon(image: model.icon, size: 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.title)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(PanelType.title)
+                        .help(model.title)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(model.subtitle)
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.sectionLabel)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -146,7 +142,7 @@ struct InspectorCard: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.sectionLabel)
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(Palette.fill))
                 }
@@ -159,10 +155,10 @@ struct InspectorCard: View {
                 ForEach(model.stats, id: \.label) { stat in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(stat.label)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(PanelType.caption)
+                            .foregroundStyle(Palette.sectionLabel)
                         Text(stat.value)
-                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .font(PanelType.value)
                             .foregroundStyle(stat.isWarning ? Palette.warning : .primary)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -171,21 +167,18 @@ struct InspectorCard: View {
                     .help("\(stat.label): \(stat.value)")
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.surfaceMuted))
 
             noteBanner
 
             if model.identity == nil {
                 Text("Process identity unavailable. Wait for the list to refresh before quitting it.")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.sectionLabel)
             } else if model.isProtected {
                 Label("Protected: ending \(model.name) would crash macOS or log you out.", systemImage: "lock.fill")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(Palette.sectionLabel)
+                    .lineLimit(2)
                     .padding(.horizontal, 9)
                     .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.fill))
@@ -212,13 +205,10 @@ struct InspectorCard: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 11)
-        .padding(.bottom, 11)
-        .background(shape.fill(Palette.inspectorFill(reduceTransparency: reduceTransparency, highContrast: contrast == .increased)))
-        .overlay(shape.strokeBorder(Palette.border, lineWidth: 0.75))
-        .elevated(cornerRadius: PanelChrome.inspectorCornerRadius, depth: 2)
-        .padding(.horizontal, 10)
-        .padding(.bottom, 8)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.fill)
+        .overlay(alignment: .top) { Hairline() }
     }
 
     @ViewBuilder private var noteBanner: some View {
@@ -244,14 +234,15 @@ struct InspectorCard: View {
         case .plain:
             Text(model.note)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.sectionLabel)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+                .help(model.note)
         case .path:
             HStack(spacing: 6) {
                 Text(model.note)
                     .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.sectionLabel)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -262,7 +253,7 @@ struct InspectorCard: View {
                     } label: {
                         Image(systemName: "doc.on.doc")
                             .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.sectionLabel)
                             .frame(width: 20, height: 20)
                     }
                     .buttonStyle(IconButtonStyle(cornerRadius: 4))
@@ -270,18 +261,15 @@ struct InspectorCard: View {
                     .accessibilityLabel("Copy executable path")
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.surfaceMuted))
             .help(model.note)
         }
     }
 
     private func actionButton(_ action: InspectorModel.Action) -> some View {
-        let (symbol, color, help): (String, Color, String) = switch action {
-        case .reveal: ("folder.fill", Palette.user, "Show in Finder")
-        case .openInBrowser(let port): ("arrow.up.forward.square.fill", Palette.ports, "Open localhost:\(port) in the browser")
-        case .copy(let label, _): ("doc.on.doc.fill", Palette.networkUp, label)
+        let (symbol, help): (String, String) = switch action {
+        case .reveal: ("folder", "Show in Finder")
+        case .openInBrowser(let port): ("arrow.up.forward.square", "Open localhost:\(port) in the browser")
+        case .copy(let label, _): ("doc.on.doc", label)
         }
         return Button {
             switch action {
@@ -294,14 +282,11 @@ struct InspectorCard: View {
             }
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(color)
-                .frame(width: 28, height: 26)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.surfaceMuted))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 0.6))
-                .contentShape(Rectangle())
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Palette.sectionLabel)
+                .frame(width: 30, height: 28)
         }
-        .buttonStyle(IconButtonStyle(cornerRadius: 7))
+        .buttonStyle(IconButtonStyle(cornerRadius: 10, backing: Palette.raised))
         .help(help)
         .accessibilityLabel(help)
     }

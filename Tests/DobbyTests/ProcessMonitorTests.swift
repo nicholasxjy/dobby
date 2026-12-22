@@ -254,6 +254,37 @@ import Testing
         #expect(monitor.confirmingForceQuit == nil)
     }
 
+    @Test func shortcutTargetFollowsTheVisibleSelectionAndProtection() async throws {
+        let worker = snapshot(startTime: 100)
+        let protected = ProcessSnapshot(pid: 999_998, startTime: 101, name: "WindowServer", path: "/bin/WindowServer",
+                                        uid: getuid(), cpuTimeNanos: 10, memoryBytes: 32)
+        let monitor = ProcessMonitor(sampleProcesses: { [worker, protected] }, scanSockets: {
+            [SocketEntry(pid: protected.pid, proto: .tcp, address: "127.0.0.1", port: 3000),
+             SocketEntry(pid: worker.pid, proto: .tcp, address: "127.0.0.1", port: 3001)]
+        })
+        monitor.start()
+        defer { monitor.stop() }
+        await monitor.sample(publish: true)
+        monitor.selection = protected.identity
+        #expect(monitor.selectedTarget == nil)
+        monitor.selection = worker.identity
+        #expect(monitor.selectedTarget?.identity == worker.identity)
+        monitor.requestAllUsers()
+        #expect(monitor.selectedTarget == nil)
+        monitor.cancel()
+        #expect(monitor.selectedTarget?.identity == worker.identity)
+        monitor.tab = .ports
+        #expect(monitor.selectedTarget == nil)
+        monitor.portSelection = try #require(monitor.portRows.first { $0.pid == protected.pid }).id
+        #expect(monitor.selectedTarget == nil)
+        monitor.portSelection = try #require(monitor.portRows.first { $0.pid == worker.pid }).id
+        #expect(monitor.selectedTarget?.identity == worker.identity)
+        monitor.isShowingSettings = true
+        #expect(monitor.selectedTarget == nil)
+        monitor.cancel()
+        #expect(monitor.selectedTarget?.identity == worker.identity)
+    }
+
     @Test func escapeDisarmsForceQuitBeforeClearingSelection() {
         let monitor = ProcessMonitor()
         monitor.selection = target

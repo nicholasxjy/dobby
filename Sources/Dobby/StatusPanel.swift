@@ -38,6 +38,11 @@ final class StatusPanelController: NSObject, NSWindowDelegate {
         let glassView = NSGlassEffectView(frame: NSRect(origin: .zero, size: size))
         glassView.style = .regular
         glassView.cornerRadius = PanelChrome.cornerRadius
+        // Clip the glass rim as well as its content to the panel's continuous silhouette.
+        glassView.wantsLayer = true
+        glassView.layer?.cornerCurve = .continuous
+        glassView.layer?.cornerRadius = PanelChrome.cornerRadius
+        glassView.layer?.masksToBounds = true
         glassView.autoresizingMask = [.width, .height]
         self.glassView = glassView
 
@@ -45,7 +50,11 @@ final class StatusPanelController: NSObject, NSWindowDelegate {
         super.init()
         applyPanelContainer()
         panel.delegate = self
-        panel.onCancel = { [weak self] in self?.hide() }
+        panel.onCancel = { [weak self] in
+            guard let self else { return }
+            // The field editor can route Escape through AppKit instead of SwiftUI's shortcut.
+            if self.monitor.canCancel { self.monitor.cancel() } else { self.hide() }
+        }
 
         accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
@@ -184,7 +193,7 @@ final class StatusPanel: NSPanel {
     // Borderless windows can't become key by default; the search field needs it.
     override var canBecomeKey: Bool { true }
 
-    /// Esc that nothing in the panel handled (no selection, empty search) closes it.
+    /// Forward unhandled Escape to the same back-navigation policy as the SwiftUI controls.
     override func cancelOperation(_ sender: Any?) {
         onCancel?()
     }
