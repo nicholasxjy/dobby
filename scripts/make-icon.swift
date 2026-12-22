@@ -1,6 +1,5 @@
-// Draws Dobby's app icon and writes Resources/AppIcon.icns.
+// Draws Dobby's Liquid Glass app icon and writes Resources/AppIcon.icns.
 // Usage: swift scripts/make-icon.swift [output.icns] [preview.png]
-// The panel in miniature, on the macOS icon grid (824pt rounded square on a 1024pt canvas).
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -36,61 +35,102 @@ func smoothPath(through points: [CGPoint]) -> CGMutablePath {
     return path
 }
 
-/// The panel in miniature: a white card on the accent blue, with the three vitals meters
-/// (CPU user + system, memory, LAN + local ports) above a stacked CPU history graph.
 func drawIcon(in ctx: CGContext) {
-    // Canvas is 1024×1024, origin bottom-left; the tile follows the macOS icon grid.
+    // Canvas is 1024×1024, origin bottom-left; tile follows the macOS icon grid.
     let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
-    let tilePath = roundedRect(tile, 185)
+    let tilePath = roundedRect(tile, 190)
 
+    // Soft outer elevation shadow.
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: color(0x000000, 0.30))
+    ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 32, color: color(0x061636, 0.34))
     ctx.addPath(tilePath)
-    ctx.setFillColor(color(0x1F5FD6))
+    ctx.setFillColor(color(0x1D5ED4))
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Background: the panel's accent blue, lighter at the top.
+    // Base oceanic-blue → indigo Liquid Glass gradient + luminous ambient glows.
     ctx.saveGState()
     ctx.addPath(tilePath)
     ctx.clip()
-    let background = CGGradient(colorsSpace: srgb, colors: [color(0x4D94FF), color(0x1A4FC4)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(background, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
-    ctx.restoreGState()
 
-    ctx.saveGState()
-    ctx.addPath(roundedRect(tile.insetBy(dx: 2, dy: 2), 183))
-    ctx.setStrokeColor(color(0xFFFFFF, 0.22))
-    ctx.setLineWidth(4)
+    let baseGrad = CGGradient(
+        colorsSpace: srgb,
+        colors: [color(0x3B9DFF), color(0x1C5FE0), color(0x2E3AB8)] as CFArray,
+        locations: [0.0, 0.56, 1.0]
+    )!
+    ctx.drawLinearGradient(baseGrad, start: CGPoint(x: 200, y: 924), end: CGPoint(x: 824, y: 100), options: [])
+
+    // Top-left specular ambient bloom (Liquid Glass lens feel).
+    let cyanGlow = CGGradient(
+        colorsSpace: srgb,
+        colors: [color(0x9CE8FF, 0.52), color(0x389CFF, 0.0)] as CFArray,
+        locations: [0, 1]
+    )!
+    ctx.drawRadialGradient(
+        cyanGlow,
+        startCenter: CGPoint(x: 240, y: 810), startRadius: 0,
+        endCenter: CGPoint(x: 240, y: 810), endRadius: 520,
+        options: [.drawsAfterEndLocation]
+    )
+
+    // Bottom-right violet refraction bloom.
+    let violetGlow = CGGradient(
+        colorsSpace: srgb,
+        colors: [color(0x9B6BFF, 0.44), color(0x4535B8, 0.0)] as CFArray,
+        locations: [0, 1]
+    )!
+    ctx.drawRadialGradient(
+        violetGlow,
+        startCenter: CGPoint(x: 800, y: 210), startRadius: 0,
+        endCenter: CGPoint(x: 800, y: 210), endRadius: 460,
+        options: [.drawsAfterEndLocation]
+    )
+
+    // Outer glass rim bevel.
+    ctx.addPath(roundedRect(tile.insetBy(dx: 3, dy: 3), 187))
+    ctx.setStrokeColor(color(0xFFFFFF, 0.36))
+    ctx.setLineWidth(6)
     ctx.strokePath()
     ctx.restoreGState()
 
-    // The card.
-    let card = CGRect(x: 214, y: 236, width: 596, height: 552)
-    let cardPath = roundedRect(card, 76)
+    // Layered frosted glass card inside the tile.
+    let card = CGRect(x: 206, y: 224, width: 612, height: 576)
+    let cardPath = roundedRect(card, 92)
+
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 40, color: color(0x0B2A6B, 0.45))
+    ctx.setShadow(offset: CGSize(width: 0, height: -20), blur: 44, color: color(0x0B245C, 0.42))
     ctx.addPath(cardPath)
-    ctx.setFillColor(color(0xFFFFFF))
+    ctx.setFillColor(color(0xFFFFFF, 0.90))
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Meters, like the tiles' segmented bars: CPU user + system, memory, LAN + local ports.
-    let barX = card.minX + 64
-    let barWidth = card.width - 128
-    let barHeight: CGFloat = 42
+    ctx.saveGState()
+    ctx.addPath(cardPath)
+    ctx.clip()
+
+    let glassFill = CGGradient(
+        colorsSpace: srgb,
+        colors: [color(0xFFFFFF, 0.96), color(0xEEF3FB, 0.88)] as CFArray,
+        locations: [0, 1]
+    )!
+    ctx.drawLinearGradient(glassFill, start: CGPoint(x: 512, y: card.maxY), end: CGPoint(x: 512, y: card.minY), options: [])
+
+    // Semantic module meters (CPU blue+coral, Memory emerald, Ports indigo+amber).
+    let barX = card.minX + 66
+    let barWidth = card.width - 132
+    let barHeight: CGFloat = 44
     let meters: [[(CGFloat, CGColor)]] = [
-        [(0.40, color(0x2F7CF6)), (0.17, color(0xE5484D))],
-        [(0.66, color(0x2A9D68))],
-        [(0.28, color(0xF08A12)), (0.40, color(0xC3C7D0))],
+        [(0.44, color(0x1D6CE0)), (0.18, color(0xE84B51))],
+        [(0.68, color(0x1CA368))],
+        [(0.32, color(0x4560E8)), (0.28, color(0xF08A12))],
     ]
     for (row, segments) in meters.enumerated() {
-        let y = card.maxY - 86 - CGFloat(row) * 72
+        let y = card.maxY - 94 - CGFloat(row) * 76
         let track = CGRect(x: barX, y: y - barHeight / 2, width: barWidth, height: barHeight)
         ctx.saveGState()
         ctx.addPath(roundedRect(track, barHeight / 2))
         ctx.clip()
-        ctx.setFillColor(color(0xE8EAF0))
+        ctx.setFillColor(color(0xDCE4F2, 0.82))
         ctx.fill(track)
         var x = track.minX
         for (fraction, fill) in segments {
@@ -102,42 +142,66 @@ func drawIcon(in ctx: CGContext) {
         ctx.restoreGState()
     }
 
-    // History graph in the card's lower part, drawn like the panel's: tinted areas, solid lines, grid.
-    let graph = CGRect(x: card.minX, y: card.minY, width: card.width, height: 262)
-    ctx.saveGState()
-    ctx.addPath(cardPath)
-    ctx.clip()
-    ctx.setFillColor(color(0xF3F5F9))
+    // Stacked luminous history graph in the lower glass chamber.
+    let graph = CGRect(x: card.minX, y: card.minY, width: card.width, height: 268)
+    ctx.setFillColor(color(0xE9EEF8, 0.65))
     ctx.fill(graph)
-    ctx.setFillColor(color(0xDDE1E9))
+    ctx.setFillColor(color(0xFFFFFF, 0.65))
     ctx.fill(CGRect(x: graph.minX, y: graph.maxY - 3, width: graph.width, height: 3))
     for level in [CGFloat(1) / 3, CGFloat(2) / 3] {
+        ctx.setFillColor(color(0x8EA2C4, 0.25))
         ctx.fill(CGRect(x: graph.minX, y: graph.minY + graph.height * level - 1.5, width: graph.width, height: 3))
     }
 
-    let total: [CGFloat] = [0.34, 0.40, 0.31, 0.46, 0.38, 0.52, 0.80, 0.50, 0.42, 0.55, 0.44, 0.58, 0.47]
-    let user = total.map { $0 * 0.66 }
+    let total: [CGFloat] = [0.34, 0.42, 0.31, 0.49, 0.40, 0.56, 0.82, 0.52, 0.44, 0.58, 0.47, 0.61, 0.48]
+    let user = total.map { $0 * 0.64 }
     func points(_ values: [CGFloat]) -> [CGPoint] {
         values.enumerated().map { i, v in
             CGPoint(x: graph.minX - 10 + CGFloat(i) / CGFloat(values.count - 1) * (graph.width + 20), y: graph.minY + graph.height * v)
         }
     }
-    // Opaque tints (the line color over the graph background) so user covers system like a stacked graph.
-    for (values, hex, tint) in [(total, UInt32(0xE5484D), UInt32(0xF5C6C9)), (user, UInt32(0x2F7CF6), UInt32(0xC4DAFD))] {
+
+    for (values, topHex, botHex, lineHex) in [
+        (total, UInt32(0xFF5E65), UInt32(0xFF5E65), UInt32(0xE03E44)),
+        (user,  UInt32(0x2F80FF), UInt32(0x2F80FF), UInt32(0x1D6CE0)),
+    ] {
         let line = smoothPath(through: points(values))
         let area = line.mutableCopy()!
         area.addLine(to: CGPoint(x: graph.maxX + 10, y: graph.minY))
         area.addLine(to: CGPoint(x: graph.minX - 10, y: graph.minY))
         area.closeSubpath()
+        ctx.saveGState()
         ctx.addPath(area)
-        ctx.setFillColor(color(tint))
-        ctx.fillPath()
+        ctx.clip()
+        let ag = CGGradient(
+            colorsSpace: srgb,
+            colors: [color(topHex, 0.42), color(botHex, 0.08)] as CFArray,
+            locations: [0, 1]
+        )!
+        ctx.drawLinearGradient(ag, start: CGPoint(x: 0, y: graph.maxY), end: CGPoint(x: 0, y: graph.minY), options: [])
+        ctx.restoreGState()
+
         ctx.addPath(line)
-        ctx.setStrokeColor(color(hex))
+        ctx.setStrokeColor(color(lineHex))
         ctx.setLineWidth(12)
         ctx.setLineJoin(.round)
+        ctx.setLineCap(.round)
         ctx.strokePath()
     }
+    ctx.restoreGState()
+
+    // Crisp specular edge highlight on the inner glass card.
+    ctx.saveGState()
+    ctx.addPath(roundedRect(card.insetBy(dx: 2.5, dy: 2.5), 89.5))
+    ctx.setLineWidth(5)
+    ctx.replacePathWithStrokedPath()
+    ctx.clip()
+    let rimGrad = CGGradient(
+        colorsSpace: srgb,
+        colors: [color(0xFFFFFF, 0.96), color(0xFFFFFF, 0.30), color(0xFFFFFF, 0.72)] as CFArray,
+        locations: [0, 0.55, 1]
+    )!
+    ctx.drawLinearGradient(rimGrad, start: CGPoint(x: 512, y: card.maxY), end: CGPoint(x: 512, y: card.minY), options: [])
     ctx.restoreGState()
 }
 

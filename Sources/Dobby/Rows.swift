@@ -181,14 +181,15 @@ private struct ProtocolPill: View {
 
     var body: some View {
         let isTCP = proto == .tcp
+        let color: Color = isTCP ? Palette.user : Palette.networkUp
         Text(proto.rawValue.uppercased())
             .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(isSelected ? .white : isTCP ? Palette.user : .secondary)
+            .foregroundStyle(isSelected ? .white : Palette.tintedLabel(color))
             .padding(.horizontal, 5)
             .frame(height: 16)
             .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(isSelected ? .white.opacity(0.20) : isTCP ? Palette.user.opacity(0.11) : Palette.fill)
+                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                    .fill(isSelected ? Palette.selectedPill : Palette.tintedFill(color))
             )
     }
 }
@@ -204,10 +205,10 @@ struct ReachPill: View {
             Text(isNetwork ? "LAN" : "Local")
         }
         .font(.system(size: 10.5, weight: .semibold))
-        .foregroundStyle(isSelected ? .white : isNetwork ? Palette.warning : .secondary)
+        .foregroundStyle(isSelected ? .white : isNetwork ? Palette.warning : Palette.sectionLabel)
         .padding(.horizontal, 7)
         .frame(height: 18)
-        .background(Capsule().fill(isSelected ? .white.opacity(0.22) : isNetwork ? Palette.warningSoft : Palette.fill))
+        .background(Capsule().fill(isSelected ? Palette.selectedPill : isNetwork ? Palette.warningSoft : Palette.fill))
     }
 }
 
@@ -428,8 +429,8 @@ private struct RowChrome: ViewModifier {
             .padding(.trailing, 8)
             .frame(height: Column.rowHeight)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? Color.accentColor : isHovered ? Palette.hover : .clear)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Palette.selection : isHovered ? Palette.hover : .clear)
             )
             .contentShape(Rectangle())
             .onTapGesture(perform: select)

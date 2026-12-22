@@ -2,36 +2,58 @@ import AppKit
 import DobbyCore
 import SwiftUI
 
-/// Menu bar icon plus our own borderless panel. Unlike MenuBarExtra's window, the panel has no system
-/// glass backdrop, so its outline (and shadow) is exactly the content's rounded shape.
+/// Menu bar icon plus our own borderless panel backed by native macOS Liquid Glass (`NSGlassEffectView`).
 @MainActor
 final class StatusPanelController: NSObject, NSWindowDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let panel: StatusPanel
+    private let hosting: NSHostingView<ContentView>
+    private let glassView: NSGlassEffectView
     private let monitor: ProcessMonitor
     private let menuBarStats: MenuBarStatsSettings
     private let preferences = PreferencesSettings.shared
     private enum Shown: Equatable {
         case icon
-        case readout(MenuBarSummary, MenuBarItems)
+        case readout(MenuBarSummary, MenuBarItems, highlighted: Bool)
     }
     /// Every image change redraws the status item on each display, so only replace it when this changes.
     private var shown: Shown?
+    /// Tracks panel-open highlight state so the colored menu bar readout switches to crisp white.
+    private var isHighlighted = false
     /// Clicking the icon while open first resigns the panel's key status; don't reopen on that same click.
     private var lastHidden = Date.distantPast
     /// Clicks in other apps, the desktop or the menu bar, while the panel is open.
     private var outsideClickMonitor: Any?
+    private var accessibilityObserver: NSObjectProtocol?
 
     init(monitor: ProcessMonitor, theme: ThemeSettings, menuBarStats: MenuBarStatsSettings) {
         self.monitor = monitor
         self.menuBarStats = menuBarStats
         let hosting = NSHostingView(rootView: ContentView(monitor: monitor, theme: theme))
-        hosting.setFrameSize(hosting.fittingSize)
-        panel = StatusPanel(size: hosting.fittingSize)
-        panel.contentView = hosting
+        let size = PanelChrome.size
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.autoresizingMask = [.width, .height]
+        self.hosting = hosting
+
+        let glassView = NSGlassEffectView(frame: NSRect(origin: .zero, size: size))
+        glassView.style = .regular
+        glassView.cornerRadius = PanelChrome.cornerRadius
+        glassView.autoresizingMask = [.width, .height]
+        self.glassView = glassView
+
+        panel = StatusPanel(size: size)
         super.init()
+        applyPanelContainer()
         panel.delegate = self
         panel.onCancel = { [weak self] in self?.hide() }
+
+        accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyPanelContainer() }
+        }
 
         if let button = statusItem.button {
             button.target = self
@@ -39,6 +61,36 @@ final class StatusPanelController: NSObject, NSWindowDelegate {
             button.sendAction(on: .leftMouseDown)
         }
         observeMenuBarStats()
+    }
+
+    isolated deinit {
+        if let accessibilityObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)
+        }
+    }
+
+    /// Uses native `NSGlassEffectView` normally and swaps directly to the opaque SwiftUI surface under Reduce Transparency.
+    private func applyPanelContainer() {
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        if reduceTransparency {
+            if glassView.contentView === hosting {
+                glassView.contentView = nil
+            }
+            if panel.contentView !== hosting {
+                hosting.frame = NSRect(origin: .zero, size: panel.frame.size)
+                panel.contentView = hosting
+            }
+        } else {
+            if glassView.contentView !== hosting {
+                hosting.frame = glassView.bounds
+                glassView.contentView = hosting
+            }
+            if panel.contentView !== glassView {
+                glassView.frame = NSRect(origin: .zero, size: panel.frame.size)
+                panel.contentView = glassView
+            }
+        }
+        panel.invalidateShadow()
     }
 
     /// Re-renders the status item whenever the setting or the sampled totals change.
@@ -57,12 +109,12 @@ final class StatusPanelController: NSObject, NSWindowDelegate {
         monitor.countsPortsInBackground = enabled && items.contains(.ports)
         monitor.flagsNewNetworkPorts = enabled && items.contains(.ports) && preferences.flagsNewNetworkPorts
         guard let button = statusItem.button else { return }
-        let next: Shown = enabled ? .readout(monitor.menuBarSummary, items) : .icon
+        let next: Shown = enabled ? .readout(monitor.menuBarSummary, items, highlighted: isHighlighted) : .icon
         guard next != shown else { return }
         shown = next
-        if case .readout(let summary, let items) = next {
+        if case .readout(let summary, let items, let highlighted) = next {
             statusItem.length = NSStatusItem.variableLength
-            button.image = MenuBarReadout.image(for: summary, items: items)
+            button.image = MenuBarReadout.image(for: summary, items: items, isHighlighted: highlighted)
             button.toolTip = summary.description
         } else {
             statusItem.length = NSStatusItem.squareLength
@@ -86,7 +138,9 @@ final class StatusPanelController: NSObject, NSWindowDelegate {
         panel.setFrame(PanelPlacement.frame(for: panel.frame.size, under: anchor, within: bounds), display: false)
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
+        isHighlighted = true
         button.highlight(true)
+        updateStatusItem()
         // Resigning key alone misses clicks that don't change the key window (desktop, menu bar,
         // or when macOS declined to activate Dobby). Clicks inside Dobby never reach a global monitor.
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
@@ -99,7 +153,9 @@ final class StatusPanelController: NSObject, NSWindowDelegate {
     private func hide() {
         guard panel.isVisible else { return }
         panel.orderOut(nil)
+        isHighlighted = false
         statusItem.button?.highlight(false)
+        updateStatusItem()
         lastHidden = Date()
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
         outsideClickMonitor = nil

@@ -6,10 +6,14 @@ import SwiftUI
 struct ContentView: View {
     @Bindable var monitor: ProcessMonitor
     @Bindable var theme: ThemeSettings
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.rendersOffscreenSnapshot) private var rendersOffscreenSnapshot
     @FocusState private var searchFocused: Bool
     private let launchAtLogin = LaunchAtLoginSettings.shared
 
     var body: some View {
+        let highContrast = contrast == .increased
         Group {
             if monitor.isShowingSettings {
                 SettingsView(monitor: monitor, theme: theme)
@@ -39,9 +43,17 @@ struct ContentView: View {
             }
         }
         .frame(width: PanelChrome.width, height: PanelChrome.height)
-        .background(Palette.background)
+        .background {
+            if reduceTransparency || highContrast || rendersOffscreenSnapshot {
+                PanelChrome.shape.fill(Palette.opaqueBackground)
+            }
+        }
         .clipShape(PanelChrome.shape)
-        .overlay(PanelChrome.shape.strokeBorder(Palette.border))
+        .overlay(
+            PanelChrome.shape
+                .strokeBorder(Palette.specular, lineWidth: 0.75)
+                .opacity((reduceTransparency || highContrast) ? 0.25 : 0.80)
+        )
         .background(WindowVisibilityReader { visible in
             monitor.setVisible(visible)
             if visible {
@@ -62,8 +74,19 @@ private func percent(_ fraction: Double) -> String {
 
 private struct VitalTiles: View {
     let monitor: ProcessMonitor
+    @Environment(\.rendersOffscreenSnapshot) private var rendersOffscreenSnapshot
 
     var body: some View {
+        if rendersOffscreenSnapshot {
+            tiles
+        } else {
+            GlassEffectContainer(spacing: 6) {
+                tiles
+            }
+        }
+    }
+
+    private var tiles: some View {
         HStack(spacing: 6) {
             let load = monitor.cpuLoad
             VitalTile(
@@ -84,7 +107,7 @@ private struct VitalTiles: View {
                 accentColor: pressureStyle.color,
                 value: memory.map { UsageFormat.compactBytes($0.usedBytes) } ?? "—",
                 detail: memory.map { "of \(wholeGigabytes($0.totalBytes))" } ?? "—",
-                detailColor: memory.map { $0.pressure == .normal ? Color.secondary : pressureStyle.color } ?? .secondary,
+                detailColor: memory.map { $0.pressure == .normal ? Color.secondary : pressureStyle.textColor } ?? .secondary,
                 segments: [.init(fraction: memory.map { Double($0.usedBytes) / Double(max($0.totalBytes, 1)) } ?? 0, color: pressureStyle.color)],
                 isSelected: monitor.tab == .memory
             ) { monitor.tab = .memory }
@@ -95,7 +118,7 @@ private struct VitalTiles: View {
             VitalTile(
                 title: "Ports",
                 symbol: "network",
-                accentColor: Palette.warningFill,
+                accentColor: Palette.ports,
                 value: monitor.hasSampled ? String(totalPorts) : "—",
                 detail: "\(lanPorts) on LAN",
                 detailColor: lanPorts > 0 ? Palette.warning : .secondary,
@@ -107,7 +130,7 @@ private struct VitalTiles: View {
             VitalTile(
                 title: "Network",
                 symbol: "arrow.up.arrow.down",
-                accentColor: Palette.user,
+                accentColor: Palette.networkUp,
                 value: traffic.map { UsageFormat.rate($0.download) } ?? "—",
                 detail: traffic.map { "↑ \(UsageFormat.rate($0.upload))" } ?? "—",
                 segments: traffic.map { rate in
@@ -128,13 +151,14 @@ private struct VitalTiles: View {
 struct PressureStyle {
     let label: String
     let color: Color
+    let textColor: Color
 
     init(_ pressure: MemoryPressure?) {
         switch pressure {
-        case .warning: (label, color) = ("High", Palette.warningFill)
-        case .critical: (label, color) = ("Critical", Palette.critical)
-        case .normal: (label, color) = ("Normal", Palette.memory)
-        case nil: (label, color) = ("—", Palette.memory)
+        case .warning: (label, color, textColor) = ("High", Palette.warningFill, Palette.warning)
+        case .critical: (label, color, textColor) = ("Critical", Palette.system, Palette.critical)
+        case .normal: (label, color, textColor) = ("Normal", Palette.memory, Palette.memory)
+        case nil: (label, color, textColor) = ("—", Palette.memory, .secondary)
         }
     }
 }
@@ -143,8 +167,11 @@ struct PressureStyle {
 
 private struct DetailSection: View {
     let monitor: ProcessMonitor
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PanelChrome.cardCornerRadius, style: .continuous)
         Group {
             switch monitor.tab {
             case .cpu: cpu
@@ -154,8 +181,8 @@ private struct DetailSection: View {
             }
         }
         .padding(9)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline))
+        .background(shape.fill(Palette.cardFill(reduceTransparency: reduceTransparency, highContrast: contrast == .increased)))
+        .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 0.75))
     }
 
     private var network: some View {
@@ -205,7 +232,7 @@ private struct DetailSection: View {
                 LegendItem(label: "App", value: stats.map { UsageFormat.compactBytes($0.appBytes) } ?? "—"),
                 LegendItem(label: "Wired", value: stats.map { UsageFormat.compactBytes($0.wiredBytes) } ?? "—"),
                 LegendItem(label: "Compressed", value: stats.map { UsageFormat.compactBytes($0.compressedBytes) } ?? "—"),
-                LegendItem(label: "Pressure", value: pressure.label, valueColor: pressure.color),
+                LegendItem(label: "Pressure", value: pressure.label, valueColor: pressure.textColor),
             ]
         )
     }
@@ -229,7 +256,6 @@ private struct GraphWithLegend: View {
         VStack(alignment: .leading, spacing: 8) {
             HistoryGraph(series: series, capacity: 90)
                 .frame(height: 58)
-                // Both captions sit along the top, where usage rarely reaches.
                 .overlay(alignment: .topTrailing) { caption(scale).padding(.top, 4).padding(.trailing, 7) }
                 .overlay(alignment: .topLeading) { caption(span).padding(.top, 4).padding(.leading, 7) }
             HStack(spacing: 12) {
@@ -254,7 +280,7 @@ private struct GraphWithLegend: View {
     }
 
     private func caption(_ text: String) -> some View {
-        Text(text).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.tertiary)
+        Text(text).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
     }
 }
 
@@ -265,7 +291,7 @@ private struct PortFilters: View {
         let counts = monitor.portCounts
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                PortChip(title: "All", count: counts.all, dot: Color.secondary.opacity(0.6), isSelected: monitor.portReach == .all, isLAN: false) {
+                PortChip(title: "All", count: counts.all, dot: Palette.ports, isSelected: monitor.portReach == .all, isLAN: false) {
                     monitor.portReach = .all
                 }
                 PortChip(title: "LAN", count: counts.network, dot: Palette.warningFill, isSelected: monitor.portReach == .network, isLAN: true) {
@@ -292,14 +318,14 @@ private struct PortFilters: View {
         case .local: ("Only apps on this Mac can reach these ports.", false)
         case .all: ("Closing a port quits the process that holds it. LAN ports are reachable from other devices.", false)
         }
-        return Label(text, systemImage: isNetwork ? "exclamationmark.triangle" : "info.circle")
+        return Label(text, systemImage: isNetwork ? "exclamationmark.triangle.fill" : "info.circle.fill")
             .font(.system(size: 11))
             .foregroundStyle(isNetwork ? Palette.warning : .secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(isNetwork ? Palette.warningSoft : Palette.surfaceMuted))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isNetwork ? Palette.warningSoft : Palette.surfaceMuted))
     }
 
     private struct PortChip: View {
@@ -329,7 +355,7 @@ private struct PortFilters: View {
                         activeLAN ? Palette.warningSoft : isSelected ? Palette.fill : hover.isHovered ? Palette.hover : .clear
                     )
                 )
-                .overlay(Capsule().strokeBorder(activeLAN ? .clear : isSelected ? Palette.border : Palette.hairline))
+                .overlay(Capsule().strokeBorder(activeLAN ? Palette.warningFill.opacity(0.35) : isSelected ? Palette.border : Palette.hairline, lineWidth: 0.75))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -344,15 +370,18 @@ private struct PortFilters: View {
 private struct SearchToolbar: View {
     @Bindable var monitor: ProcessMonitor
     var searchFocused: FocusState<Bool>.Binding
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private enum Scope: Hashable { case mine, all }
 
     var body: some View {
+        let highContrast = contrast == .increased
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(searchFocused.wrappedValue ? Color.accentColor : .secondary)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(searchFocused.wrappedValue ? Palette.user : Palette.user.opacity(0.75))
                 TextField(monitor.tab == .ports ? "Search port, address, process or PID" : "Search name, app, user or PID", text: $monitor.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5))
@@ -373,22 +402,22 @@ private struct SearchToolbar: View {
                             .font(.system(size: 12))
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .help("Clear search (Esc)")
                 }
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.surface))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.cardFill(reduceTransparency: reduceTransparency, highContrast: highContrast)))
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(searchFocused.wrappedValue ? Color.accentColor.opacity(0.65) : Palette.border, lineWidth: searchFocused.wrappedValue ? 1.25 : 1)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(searchFocused.wrappedValue ? Palette.user.opacity(0.65) : Palette.border, lineWidth: searchFocused.wrappedValue ? 1.25 : 0.75)
             )
 
             PillSegments(
                 options: [
                     .init(value: Scope.mine, title: "Mine"),
-                    .init(value: Scope.all, title: "All users", symbol: "shield", isBusy: monitor.systemAccess == .requesting),
+                    .init(value: Scope.all, title: "All users", symbol: "shield.fill", symbolColor: Palette.ports, isBusy: monitor.systemAccess == .requesting),
                 ],
                 selection: monitor.systemAccess != .off ? Scope.all : Scope.mine
             ) { scope in
@@ -402,15 +431,14 @@ private struct SearchToolbar: View {
 
 private struct SystemAccessExplainer: View {
     let monitor: ProcessMonitor
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PanelChrome.cardCornerRadius, style: .continuous)
         VStack(alignment: .trailing, spacing: 9) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "checkmark.shield")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28, height: 28)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Palette.accentSoft))
+                SquircleIconBadge(symbol: "checkmark.shield.fill", color: Palette.ports, size: 28, symbolSize: 14, isActive: true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Show processes of all users?")
                         .font(.system(size: 12.5, weight: .semibold))
@@ -429,17 +457,14 @@ private struct SystemAccessExplainer: View {
                 } label: {
                     Label("Continue…", systemImage: "lock.fill")
                 }
-                .buttonStyle(FlatButtonStyle(tint: .accentColor, prominent: true))
+                .buttonStyle(FlatButtonStyle(tint: Palette.selection, prominent: true))
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Palette.surface)
-        )
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border))
-        .elevated(cornerRadius: 10)
+        .background(shape.fill(Palette.inspectorFill(reduceTransparency: reduceTransparency, highContrast: contrast == .increased)))
+        .overlay(shape.strokeBorder(Palette.border, lineWidth: 0.75))
+        .elevated(cornerRadius: PanelChrome.cardCornerRadius)
     }
 }
 
@@ -447,8 +472,11 @@ private struct SystemAccessExplainer: View {
 
 private struct ListSection: View {
     let monitor: ProcessMonitor
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PanelChrome.cardCornerRadius, style: .continuous)
         VStack(spacing: 0) {
             header
             ScrollViewReader { proxy in
@@ -493,9 +521,9 @@ private struct ListSection: View {
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline))
+        .background(shape.fill(Palette.cardFill(reduceTransparency: reduceTransparency, highContrast: contrast == .increased)))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 0.75))
     }
 
     @ViewBuilder private var header: some View {
@@ -605,8 +633,11 @@ private struct InspectorSection: View {
 
 private struct FooterBar: View {
     let monitor: ProcessMonitor
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let highContrast = contrast == .increased
         HStack(spacing: 8) {
             if let notice = monitor.notice {
                 Label {
@@ -629,40 +660,51 @@ private struct FooterBar: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
-            Button {
-                monitor.refreshNow()
-            } label: {
-                Image(systemName: "arrow.clockwise").frame(width: 26, height: 24)
+            HStack(spacing: 4) {
+                Button {
+                    monitor.refreshNow()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Palette.user)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(IconButtonStyle(cornerRadius: 12, backing: Palette.fill))
+                .help("Refresh now (⌘R)")
+                .accessibilityLabel("Refresh now")
+
+                Button {
+                    monitor.isShowingSettings = true
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Palette.ports)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(IconButtonStyle(cornerRadius: 12, backing: Palette.fill))
+                .help("Settings (⌘,)")
+                .accessibilityLabel("Settings")
+
+                Button {
+                    NSApp.terminate(nil)
+                } label: {
+                    Image(systemName: "power")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Palette.critical)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(IconButtonStyle(cornerRadius: 12, backing: Palette.fill))
+                .keyboardShortcut("q")
+                .help("Quit Dobby (⌘Q)")
+                .accessibilityLabel("Quit Dobby")
             }
-            .buttonStyle(IconButtonStyle())
-            .foregroundStyle(.secondary)
-            .help("Refresh now (⌘R)")
-            .accessibilityLabel("Refresh now")
-            Button {
-                monitor.isShowingSettings = true
-            } label: {
-                Image(systemName: "gearshape").frame(width: 26, height: 24)
-            }
-            .buttonStyle(IconButtonStyle())
-            .foregroundStyle(.secondary)
-            .help("Settings (⌘,)")
-            .accessibilityLabel("Settings")
-            Button {
-                NSApp.terminate(nil)
-            } label: {
-                Image(systemName: "power").frame(width: 26, height: 24)
-            }
-            .buttonStyle(IconButtonStyle())
-            .foregroundStyle(.secondary)
-            .keyboardShortcut("q")
-            .help("Quit Dobby (⌘Q)")
-            .accessibilityLabel("Quit Dobby")
         }
         .font(.system(size: 11))
         .lineLimit(1)
         .padding(.leading, 12)
-        .padding(.trailing, 8)
-        .frame(height: 34)
+        .padding(.trailing, 10)
+        .frame(height: 36)
+        .background(Palette.footerFill(reduceTransparency: reduceTransparency, highContrast: highContrast))
         .overlay(alignment: .top) { Hairline() }
     }
 

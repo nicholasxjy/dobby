@@ -7,6 +7,8 @@ struct SettingsView: View {
     @Bindable var theme: ThemeSettings
     @Bindable private var menuBarStats = MenuBarStatsSettings.shared
     @Bindable private var preferences = PreferencesSettings.shared
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     private let launchAtLogin = LaunchAtLoginSettings.shared
 
     var body: some View {
@@ -26,7 +28,8 @@ struct SettingsView: View {
     }
 
     private var header: some View {
-        ZStack {
+        let highContrast = contrast == .increased
+        return ZStack {
             Text("Settings").font(.system(size: 13, weight: .semibold))
             HStack {
                 Button {
@@ -37,7 +40,7 @@ struct SettingsView: View {
                         Text("Back")
                     }
                     .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Palette.user)
                     .padding(.horizontal, 8)
                     .frame(height: 28)
                 }
@@ -50,16 +53,18 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 44)
-        .background(Palette.surface)
+        .background(Palette.footerFill(reduceTransparency: reduceTransparency, highContrast: highContrast))
         .overlay(alignment: .bottom) { Hairline() }
     }
 
     // MARK: Sections
 
     private var appearance: some View {
-        SettingsSection(title: "Appearance") {
+        SettingsSection(title: "Appearance", symbol: "paintbrush.fill", color: Palette.ports) {
             PillSegments(
-                options: AppTheme.allCases.map { .init(value: $0, title: $0.title, symbol: $0.symbol) },
+                options: AppTheme.allCases.map {
+                    .init(value: $0, title: $0.title, symbol: $0.symbol, symbolColor: $0 == .light ? Palette.warningFill : ($0 == .dark ? Palette.ports : Palette.user))
+                },
                 selection: theme.theme,
                 fillsWidth: true
             ) { theme.theme = $0 }
@@ -67,21 +72,21 @@ struct SettingsView: View {
     }
 
     private var menuBar: some View {
-        SettingsSection(title: "Menu bar") {
+        SettingsSection(title: "Menu bar", symbol: "menubar.rectangle", color: Palette.user) {
             Card {
                 Row {
-                    LabeledSwitch(title: "Show stats next to the icon", isOn: $menuBarStats.isEnabled)
+                    LabeledSwitch(title: "Show live stats in menu bar", isOn: $menuBarStats.isEnabled)
                 }
                 if menuBarStats.isEnabled {
                     VStack(alignment: .leading, spacing: 10) {
                         preview
-                        HStack(spacing: 6) {
+                        HStack(spacing: 5) {
                             Text("Items").foregroundStyle(.secondary)
-                            Spacer()
-                            ItemToggle(item: .cpu, title: "CPU", symbol: "cpu", items: $preferences.menuBarItems)
-                            ItemToggle(item: .memory, title: "Memory", symbol: "memorychip", items: $preferences.menuBarItems)
-                            ItemToggle(item: .ports, title: "Ports", symbol: "network", items: $preferences.menuBarItems)
-                            ItemToggle(item: .network, title: "Network", symbol: "arrow.up.arrow.down", items: $preferences.menuBarItems)
+                            Spacer(minLength: 4)
+                            ItemToggle(item: .cpu, title: "CPU", symbol: "cpu", color: Palette.user, items: $preferences.menuBarItems)
+                            ItemToggle(item: .memory, title: "Memory", symbol: "memorychip", color: Palette.memory, items: $preferences.menuBarItems)
+                            ItemToggle(item: .ports, title: "Ports", symbol: "network", color: Palette.ports, items: $preferences.menuBarItems)
+                            ItemToggle(item: .network, title: "Network", symbol: "arrow.up.arrow.down", color: Palette.networkUp, items: $preferences.menuBarItems)
                         }
                         .font(.system(size: 12))
                     }
@@ -89,7 +94,7 @@ struct SettingsView: View {
                     .padding(.bottom, 12)
                 }
                 Hairline()
-                Row(detail: "Turns the ports count orange when a process starts listening on the network.") {
+                Row(detail: "Wraps the ports count in an amber pill when a process starts listening on the network.") {
                     LabeledSwitch(title: "Flag new LAN ports", isOn: $preferences.flagsNewNetworkPorts)
                 }
                 .disabled(!menuBarStats.isEnabled || !preferences.menuBarItems.contains(.ports))
@@ -97,25 +102,31 @@ struct SettingsView: View {
         }
     }
 
-    /// The real readout, drawn the way the menu bar will show it.
+    /// Renders the exact colored non-template MenuBarReadout image so Settings matches the real menu bar.
     private var preview: some View {
         HStack {
             Text("Preview")
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
             Spacer()
             if preferences.menuBarItems.isEmpty {
-                Text("Only the icon is shown").font(.system(size: 11)).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Image(nsImage: MenuBarReadout.appIcon)
+                        .renderingMode(.template)
+                        .foregroundStyle(.primary)
+                    Text("Icon only")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 Image(nsImage: MenuBarReadout.image(for: monitor.menuBarSummary, items: preferences.menuBarItems))
-                    .renderingMode(.template)
-                    .foregroundStyle(.primary)
+                    .interpolation(.high)
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.surfaceMuted))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.hairline))
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.surfaceMuted))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 0.75))
         .accessibilityLabel("Menu bar preview: \(monitor.menuBarSummary.description)")
     }
 
@@ -123,6 +134,7 @@ struct SettingsView: View {
         let item: MenuBarItems
         let title: String
         let symbol: String
+        let color: Color
         @Binding var items: MenuBarItems
         @StateObject private var hover = HoverFlag()
 
@@ -131,16 +143,16 @@ struct SettingsView: View {
             Button {
                 if isOn { items.remove(item) } else { items.insert(item) }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 3.5) {
                     Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold))
                     Text(title)
                 }
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(isOn ? Color.accentColor : .secondary)
-                .padding(.horizontal, 8)
+                .font(.system(size: 10.8, weight: .semibold))
+                .foregroundStyle(isOn ? Palette.tintedLabel(color) : Palette.sectionLabel)
+                .padding(.horizontal, 7.5)
                 .frame(height: 23)
-                .background(Capsule().fill(isOn ? Palette.accentSoft : hover.isHovered ? Palette.hover : .clear))
-                .overlay(Capsule().strokeBorder(isOn ? .clear : Palette.border))
+                .background(Capsule().fill(isOn ? Palette.tintedFill(color) : hover.isHovered ? Palette.hover : .clear))
+                .overlay(Capsule().strokeBorder(isOn ? color.opacity(0.35) : Palette.border, lineWidth: 0.75))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -150,7 +162,7 @@ struct SettingsView: View {
     }
 
     private var general: some View {
-        SettingsSection(title: "General") {
+        SettingsSection(title: "General", symbol: "slider.horizontal.3", color: Palette.memory) {
             Card {
                 Row {
                     VStack(alignment: .leading, spacing: 5) {
@@ -179,7 +191,8 @@ struct SettingsView: View {
                         PillSegments(
                             options: RefreshInterval.allCases.map { .init(value: $0, title: "\($0.seconds) s") },
                             selection: preferences.refreshInterval,
-                            height: 26
+                            height: 26,
+                            usesPlate: false
                         ) { interval in
                             preferences.refreshInterval = interval
                             monitor.refreshIntervalChanged()
@@ -192,14 +205,14 @@ struct SettingsView: View {
     }
 
     private var systemProcesses: some View {
-        SettingsSection(title: "System processes") {
+        SettingsSection(title: "System processes", symbol: "lock.shield.fill", color: Palette.warningFill) {
             Card {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center, spacing: 8) {
                         Circle()
                             .fill(helperDotColor)
                             .frame(width: 7, height: 7)
-                        (Text("Admin helper: ") + Text(helperState).fontWeight(.semibold))
+                        Text("Admin helper: \(Text(helperState).fontWeight(.semibold))")
                             .font(.system(size: 12.5))
                         Spacer()
                         if monitor.systemAccess == .on {
@@ -212,7 +225,7 @@ struct SettingsView: View {
                                 monitor.isShowingSettings = false
                                 monitor.requestAllUsers()
                             }
-                            .buttonStyle(FlatButtonStyle())
+                            .buttonStyle(FlatButtonStyle(tint: Palette.ports, soft: true))
                         }
                     }
                     Text("Starts when you choose All users. Runs as root only until you switch back or quit Dobby. launchd, kernel_task, WindowServer and loginwindow can never be ended.")
@@ -244,7 +257,8 @@ struct SettingsView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 8) {
+        let highContrast = contrast == .increased
+        return HStack(spacing: 8) {
             if let notice = monitor.notice {
                 Label {
                     Text(notice.text).foregroundStyle(notice.isError ? Palette.critical : .primary)
@@ -275,6 +289,7 @@ struct SettingsView: View {
         .padding(.leading, 14)
         .padding(.trailing, 8)
         .frame(height: 40)
+        .background(Palette.footerFill(reduceTransparency: reduceTransparency, highContrast: highContrast))
         .overlay(alignment: .top) { Hairline() }
     }
 }
@@ -283,15 +298,20 @@ struct SettingsView: View {
 
 private struct SettingsSection<Content: View>: View {
     let title: String
+    let symbol: String
+    let color: Color
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 4)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 6) {
+                SquircleIconBadge(symbol: symbol, color: color, size: 17, symbolSize: 9)
+                Text(title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Palette.sectionLabel)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .padding(.leading, 3)
             content
         }
     }
@@ -299,11 +319,14 @@ private struct SettingsSection<Content: View>: View {
 
 private struct Card<Content: View>: View {
     @ViewBuilder let content: Content
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PanelChrome.cardCornerRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 0) { content }
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline))
+            .background(shape.fill(Palette.cardFill(reduceTransparency: reduceTransparency, highContrast: contrast == .increased)))
+            .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 0.75))
     }
 }
 

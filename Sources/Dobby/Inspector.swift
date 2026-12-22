@@ -118,8 +118,11 @@ extension InspectorModel {
 struct InspectorCard: View {
     let model: InspectorModel
     let monitor: ProcessMonitor
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PanelChrome.inspectorCornerRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
                 AppIcon(image: model.icon, size: 28)
@@ -200,7 +203,7 @@ struct InspectorCard: View {
                     Button(model.isConfirmingForceQuit ? "Confirm Force Quit" : "Force Quit") {
                         if let identity = model.identity { monitor.forceQuit(identity: identity, name: model.name) }
                     }
-                    .buttonStyle(FlatButtonStyle(tint: Palette.critical, prominent: model.isConfirmingForceQuit))
+                    .buttonStyle(FlatButtonStyle.forceQuit(confirming: model.isConfirmingForceQuit))
                     .disabled(!ProcessIdentity.supportsSignals)
                     .help(ProcessIdentity.supportsSignals
                           ? "End the process immediately; unsaved data is lost (⌥⌘⌫, press twice)"
@@ -211,12 +214,9 @@ struct InspectorCard: View {
         .padding(.horizontal, 12)
         .padding(.top, 11)
         .padding(.bottom, 11)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Palette.raised)
-        )
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.border))
-        .elevated(cornerRadius: 12, depth: 2)
+        .background(shape.fill(Palette.inspectorFill(reduceTransparency: reduceTransparency, highContrast: contrast == .increased)))
+        .overlay(shape.strokeBorder(Palette.border, lineWidth: 0.75))
+        .elevated(cornerRadius: PanelChrome.inspectorCornerRadius, depth: 2)
         .padding(.horizontal, 10)
         .padding(.bottom, 8)
     }
@@ -278,10 +278,10 @@ struct InspectorCard: View {
     }
 
     private func actionButton(_ action: InspectorModel.Action) -> some View {
-        let (symbol, help): (String, String) = switch action {
-        case .reveal: ("folder", "Show in Finder")
-        case .openInBrowser(let port): ("arrow.up.forward.square", "Open localhost:\(port) in the browser")
-        case .copy(let label, _): ("doc.on.doc", label)
+        let (symbol, color, help): (String, Color, String) = switch action {
+        case .reveal: ("folder.fill", Palette.user, "Show in Finder")
+        case .openInBrowser(let port): ("arrow.up.forward.square.fill", Palette.ports, "Open localhost:\(port) in the browser")
+        case .copy(let label, _): ("doc.on.doc.fill", Palette.networkUp, label)
         }
         return Button {
             switch action {
@@ -294,13 +294,14 @@ struct InspectorCard: View {
             }
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(color)
                 .frame(width: 28, height: 26)
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Palette.border))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.surfaceMuted))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 0.6))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(IconButtonStyle())
+        .buttonStyle(IconButtonStyle(cornerRadius: 7))
         .help(help)
         .accessibilityLabel(help)
     }

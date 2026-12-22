@@ -3,37 +3,91 @@ import Combine
 import DobbyCore
 import SwiftUI
 
-/// Lightweight per-view hover state that works without SwiftUI's `@State` macro on Command Line Tools builds.
+/// Lightweight per-view hover state that works cleanly across builds without extra macro overhead.
 @MainActor
 final class HoverFlag: ObservableObject {
     @Published var isHovered = false
 }
 
-/// Flat, opaque colors (iStat Menus–like) instead of translucent materials.
+/// Option 1C Liquid Glass palette: native glass shell & chrome paired with stabilized high-contrast
+/// data plates so dense rows, tabular numerals, and alerts stay crisp over any wallpaper.
 enum Palette {
-    static let background = dynamic(light: 0xF1F2F5, dark: 0x1A1A1D)
-    static let surface = dynamic(light: 0xFFFFFF, dark: 0x252529)
-    static let surfaceMuted = dynamic(light: 0x000000, dark: 0x000000, lightAlpha: 0.048, darkAlpha: 0.24)
-    /// The details card and active pills float above the surface.
-    static let raised = dynamic(light: 0xFFFFFF, dark: 0x333339)
-    static let hairline = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.09)
-    static let border = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.13, darkAlpha: 0.15)
-    static let fill = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.055, darkAlpha: 0.07)
-    static let hover = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.075)
-    static let track = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.11)
-    static let neutralBar = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.30, darkAlpha: 0.34)
-    static let user = dynamic(light: 0x2F7CF6, dark: 0x4F93FF)
-    static let system = dynamic(light: 0xE5484D, dark: 0xFF6369)
-    static let memory = dynamic(light: 0x2A9D68, dark: 0x3DD68C)
-    static let networkUp = dynamic(light: 0x7C5CFC, dark: 0xA78BFA)
+    /// Solid backdrop used only when Reduce Transparency is enabled.
+    static let opaqueBackground = dynamic(light: 0xF0F2F6, dark: 0x16161A)
+    /// Stabilized plate for dense tables and graphs (opaque variant under Reduce Transparency / Increase Contrast).
+    static let dataPlate = dynamic(light: 0xFFFFFF, dark: 0x1B1B20, lightAlpha: 0.90, darkAlpha: 0.86)
+    static let dataPlateOpaque = dynamic(light: 0xFFFFFF, dark: 0x202026)
+    /// Subtle backing for unselected vital tiles and toolbar elements.
+    static let tilePlate = dynamic(light: 0xFFFFFF, dark: 0x1B1B20, lightAlpha: 0.72, darkAlpha: 0.68)
+    /// Slightly higher-contrast backing for the floating inspector card.
+    static let inspectorPlate = dynamic(light: 0xFFFFFF, dark: 0x222228, lightAlpha: 0.94, darkAlpha: 0.91)
+    /// Frosted backing for footer hints & Settings header/footer so text clears WCAG >= 4.5:1 even over neon stripes.
+    static let footerPlate = dynamic(light: 0xFFFFFF, dark: 0x18181D, lightAlpha: 0.82, darkAlpha: 0.80)
+    static let surfaceMuted = dynamic(light: 0x000000, dark: 0x000000, lightAlpha: 0.048, darkAlpha: 0.28)
+    /// Active segments and subtle elevated chips.
+    static let raised = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.96, darkAlpha: 0.18)
+    static let hairline = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.11)
+    static let border = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.14, darkAlpha: 0.17)
+    static let specular = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.62, darkAlpha: 0.18)
+    static let fill = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.055, darkAlpha: 0.085)
+    static let hover = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.055, darkAlpha: 0.09)
+    static let track = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.13)
+    static let neutralBar = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.30, darkAlpha: 0.36)
+
+    /// Deepened blue selection fill so white text clears >= 4.6:1 contrast in both light and dark modes.
+    static let selection = dynamic(light: 0x0A5ED6, dark: 0x125EC9)
+    static let selectedPill = selection.mix(with: .white, by: 0.08, in: .device)
+
+    // Module semantic colors
+    static let user = dynamic(light: 0x1D6CE0, dark: 0x5CA2FF)
+    static let system = dynamic(light: 0xE03E44, dark: 0xFF6B70)
+    static let memory = dynamic(light: 0x188656, dark: 0x3DD68C)
+    static let ports = dynamic(light: 0x4560E8, dark: 0x7E96FF)
+    static let networkUp = dynamic(light: 0x6F4CE8, dark: 0xA78BFA)
+
+    /// High-contrast section heading color that stays crisp on both light and dark glass surfaces.
+    static let sectionLabel = dynamic(light: 0x4A4B54, dark: 0xD6D7DE)
     /// Orange for text; darker in light mode so small text stays readable.
-    static let warning = dynamic(light: 0xA85800, dark: 0xFFB224)
-    /// Orange for bars, dots and fills.
-    static let warningFill = dynamic(light: 0xE08A1E, dark: 0xFFB224)
-    static let warningSoft = dynamic(light: 0xDB7A06, dark: 0xFFB224, lightAlpha: 0.13, darkAlpha: 0.15)
-    static let critical = dynamic(light: 0xC8292F, dark: 0xFF6369)
-    static let criticalSoft = dynamic(light: 0xE5484D, dark: 0xFF6369, lightAlpha: 0.13, darkAlpha: 0.15)
+    static let warning = dynamic(light: 0x9A4D00, dark: 0xFFC44D)
+    /// Orange for bars, dots, badges, and fills.
+    static let warningFill = dynamic(light: 0xD97706, dark: 0xFFB224)
+    static let warningSoft = dynamic(light: 0xD97706, dark: 0xFFB224, lightAlpha: 0.14, darkAlpha: 0.18)
+    static let critical = dynamic(light: 0xBE1E2D, dark: 0xFF6B70)
+    /// White confirmation text needs a deeper red than the warning text on a dark panel.
+    static let destructiveFill = dynamic(light: 0xBE1E2D, dark: 0xC02436)
+    static let criticalSoft = dynamic(light: 0xE5484D, dark: 0xFF6369, lightAlpha: 0.14, darkAlpha: 0.20)
     static let accentSoft = Color.accentColor.opacity(0.14)
+
+    private static let labelInk = dynamic(light: 0x000000, dark: 0xFFFFFF)
+
+    static func tintedLabel(_ tint: Color) -> Color {
+        tint.mix(with: labelInk, by: 0.20, in: .device)
+    }
+
+    /// Use an opaque base so the wallpaper and row hover cannot change the label contrast.
+    static func tintedFill(_ tint: Color, strength: Double = 0.14) -> Color {
+        dataPlateOpaque.mix(with: tint, by: strength, in: .device)
+    }
+
+    static func badgeFill(_ tint: Color, scheme: ColorScheme) -> Color {
+        tint.mix(with: .black, by: scheme == .dark ? 0.28 : 0.04, in: .device)
+    }
+
+    static func cardFill(reduceTransparency: Bool, highContrast: Bool = false) -> Color {
+        (reduceTransparency || highContrast) ? dataPlateOpaque : dataPlate
+    }
+
+    static func tileFill(reduceTransparency: Bool, highContrast: Bool = false) -> Color {
+        (reduceTransparency || highContrast) ? dataPlateOpaque : tilePlate
+    }
+
+    static func inspectorFill(reduceTransparency: Bool, highContrast: Bool = false) -> Color {
+        (reduceTransparency || highContrast) ? dataPlateOpaque : inspectorPlate
+    }
+
+    static func footerFill(reduceTransparency: Bool, highContrast: Bool = false) -> Color {
+        (reduceTransparency || highContrast) ? opaqueBackground : footerPlate
+    }
 
     private static func dynamic(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat? = nil) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -47,6 +101,41 @@ enum Palette {
                 alpha: alpha
             )
         })
+    }
+}
+
+/// Option 2B colored squircle badge (System Settings / Control Center feel).
+struct SquircleIconBadge: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = 19
+    var symbolSize: CGFloat? = nil
+    var isActive = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let radius = size * 0.30
+        let glyphSize = symbolSize ?? (size * 0.56)
+        let fill = Palette.badgeFill(color, scheme: colorScheme)
+        Image(systemName: symbol)
+            .font(.system(size: glyphSize, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [fill, fill.mix(with: .black, by: 0.08, in: .device)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(.white.opacity(0.28), lineWidth: 0.5)
+            )
+            .shadow(color: isActive ? color.opacity(0.32) : .clear, radius: 3, y: 1)
     }
 }
 
@@ -66,7 +155,7 @@ enum Heat {
         switch self {
         case .normal: Palette.neutralBar
         case .elevated: Palette.warningFill
-        case .high: Palette.critical
+        case .high: Palette.system
         }
     }
 
@@ -127,6 +216,19 @@ struct SegmentedMeter: View {
     }
 }
 
+private struct OffscreenSnapshotKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True only during `SnapshotRenderer`'s offscreen `cacheDisplay` pass, where `GlassEffectContainer`
+    /// and `.glassEffect(...)` rasterize with zero alpha. Live panels always keep this `false`.
+    var rendersOffscreenSnapshot: Bool {
+        get { self[OffscreenSnapshotKey.self] }
+        set { self[OffscreenSnapshotKey.self] = newValue }
+    }
+}
+
 /// One of the headline tiles that double as the view switcher.
 struct VitalTile: View {
     let title: String
@@ -139,55 +241,58 @@ struct VitalTile: View {
     let isSelected: Bool
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.rendersOffscreenSnapshot) private var rendersOffscreenSnapshot
     @StateObject private var hover = HoverFlag()
 
     var body: some View {
+        let highContrast = contrast == .increased
+        let shape = RoundedRectangle(cornerRadius: PanelChrome.cardCornerRadius, style: .continuous)
+        let inner = VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                SquircleIconBadge(symbol: symbol, color: accentColor, size: 18, symbolSize: 9.5, isActive: isSelected)
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            Text(value)
+                .font(.system(size: 16.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(height: 21, alignment: .leading)
+            SegmentedMeter(segments: segments)
+            Text(detail)
+                .font(.system(size: 10.2, weight: .medium).monospacedDigit())
+                .foregroundStyle(detailColor)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 5) {
-                    Image(systemName: symbol)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isSelected ? accentColor : .secondary)
-                        .frame(width: 15, height: 15)
-                    Text(title)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 2)
-                    if isSelected {
-                        Circle()
-                            .fill(accentColor)
-                            .frame(width: 5, height: 5)
-                    }
-                }
-                Text(value)
-                    .font(.system(size: 16.5, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .frame(height: 21, alignment: .leading)
-                SegmentedMeter(segments: segments)
-                Text(detail)
-                    .font(.system(size: 10.5).monospacedDigit())
-                    .foregroundStyle(detailColor)
-                    .lineLimit(1)
+            if reduceTransparency || highContrast || rendersOffscreenSnapshot {
+                inner
+                    .background(shape.fill(isSelected ? Palette.dataPlateOpaque : (hover.isHovered ? Palette.hover : Palette.tileFill(reduceTransparency: true))))
+                    .overlay(shape.strokeBorder(isSelected ? accentColor.opacity(0.65) : Palette.hairline, lineWidth: isSelected ? 1.2 : 0.75))
+                    .contentShape(shape)
+            } else if isSelected {
+                inner
+                    .background(shape.fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.78)))
+                    .glassEffect(.regular.tint(accentColor.opacity(0.14)).interactive(), in: shape)
+                    .overlay(shape.strokeBorder(accentColor.opacity(0.48), lineWidth: 1))
+                    .contentShape(shape)
+            } else {
+                inner
+                    .background(shape.fill(hover.isHovered ? Palette.dataPlate.opacity(0.86) : Palette.tileFill(reduceTransparency: false)))
+                    .overlay(shape.strokeBorder(hover.isHovered ? Palette.border : Palette.hairline, lineWidth: 0.65))
+                    .contentShape(shape)
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Palette.surface)
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border))
-                        .elevated(cornerRadius: 10)
-                } else if hover.isHovered {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Palette.hover)
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline))
-                }
-            }
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover.isHovered = $0 }
@@ -226,17 +331,18 @@ struct KeyCap: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 4.5)
             .frame(height: 16)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Palette.fill))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.hairline))
+            .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Palette.fill))
+            .overlay(RoundedRectangle(cornerRadius: 4.5, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 0.6))
     }
 }
 
-/// A segmented control drawn flat: the chosen segment is a raised pill.
+/// A segmented control with capsule geometry and a crisp raised active pill.
 struct PillSegments<Value: Hashable>: View {
     struct Option {
         let value: Value
         let title: String
         var symbol: String?
+        var symbolColor: Color?
         var isBusy = false
     }
 
@@ -244,9 +350,14 @@ struct PillSegments<Value: Hashable>: View {
     let selection: Value
     var height: CGFloat = 30
     var fillsWidth = false
+    var usesPlate = true
     let select: (Value) -> Void
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
+        let highContrast = contrast == .increased
         HStack(spacing: 2) {
             ForEach(options, id: \.value) { option in
                 SegmentButton(option: option, isSelected: option.value == selection, fillsWidth: fillsWidth) {
@@ -256,8 +367,8 @@ struct PillSegments<Value: Hashable>: View {
         }
         .padding(2)
         .frame(height: height)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surfaceMuted))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.hairline))
+        .background(Capsule().fill(usesPlate ? Palette.cardFill(reduceTransparency: reduceTransparency, highContrast: highContrast) : Palette.surfaceMuted))
+        .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.75))
     }
 
     private struct SegmentButton: View {
@@ -274,7 +385,9 @@ struct PillSegments<Value: Hashable>: View {
                     if option.isBusy {
                         ProgressView().controlSize(.mini)
                     } else if let symbol = option.symbol {
-                        Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+                        Image(systemName: symbol)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(option.symbolColor ?? (isSelected ? Color.primary : Color.secondary))
                     }
                     Text(option.title)
                 }
@@ -284,15 +397,14 @@ struct PillSegments<Value: Hashable>: View {
                 .frame(maxWidth: fillsWidth ? .infinity : nil, maxHeight: .infinity)
                 .background {
                     if isSelected {
-                        RoundedRectangle(cornerRadius: 6)
+                        Capsule()
                             .fill(Palette.raised)
-                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.border))
+                            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.6))
                     } else if hover.isHovered {
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Palette.hover)
+                        Capsule().fill(Palette.hover)
                     }
                 }
-                .contentShape(Rectangle())
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .onHover { hover.isHovered = $0 }
@@ -303,8 +415,7 @@ struct PillSegments<Value: Hashable>: View {
 }
 
 extension View {
-    /// A soft drop shadow made of offset, unblurred layers. Blurred `.shadow` needs offscreen buffers
-    /// (about 18 MB for the panel), which a menu bar utility shouldn't spend on looks.
+    /// A soft drop shadow made of offset, unblurred layers to avoid offscreen blur buffers.
     func elevated(cornerRadius: CGFloat, depth: CGFloat = 1) -> some View {
         background {
             ZStack {
@@ -322,22 +433,24 @@ extension View {
 
 /// Icon or compact button with subtle hover pill and press dim.
 struct IconButtonStyle: ButtonStyle {
-    var cornerRadius: CGFloat = 6
+    var cornerRadius: CGFloat = 7
+    var backing: Color = .clear
 
     func makeBody(configuration: Configuration) -> some View {
-        StyledLabel(configuration: configuration, cornerRadius: cornerRadius)
+        StyledLabel(configuration: configuration, cornerRadius: cornerRadius, backing: backing)
     }
 
     private struct StyledLabel: View {
         let configuration: Configuration
         let cornerRadius: CGFloat
+        let backing: Color
         @StateObject private var hover = HoverFlag()
 
         var body: some View {
             configuration.label
                 .background(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(hover.isHovered ? Palette.hover : .clear)
+                        .fill(hover.isHovered ? Palette.hover : backing)
                 )
                 .opacity(configuration.isPressed ? 0.55 : 1)
                 .contentShape(Rectangle())
@@ -392,61 +505,79 @@ struct HistoryGraph: View {
                 var line = Path()
                 line.move(to: CGPoint(x: x(0), y: y(top[0])))
                 for index in 1..<count { line.addLine(to: CGPoint(x: x(index), y: y(top[index]))) }
-                context.stroke(line, with: .color(item.color), lineWidth: 1.4)
+                context.stroke(line, with: .color(item.color), lineWidth: 1.5)
                 baseline = top
             }
         }
         .background(Palette.surfaceMuted)
-        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
-/// Small flat push button; `prominent` fills it with the tint.
+/// Capsule push button; `prominent` fills solidly with `tint`, `soft` uses a translucent tinted pill.
 struct FlatButtonStyle: ButtonStyle {
     var tint: Color = .primary
     var prominent = false
+    var soft = false
+
+    static func forceQuit(confirming: Bool) -> Self {
+        confirming ? Self(tint: Palette.destructiveFill, prominent: true) : Self(tint: Palette.critical, soft: true)
+    }
+
+    var foreground: Color {
+        if prominent { return .white }
+        return soft ? Palette.tintedLabel(tint) : tint
+    }
+
+    func fill(hovered: Bool, pressed: Bool) -> Color {
+        if prominent {
+            if pressed { return tint.mix(with: .black, by: 0.12, in: .device) }
+            return hovered ? tint.mix(with: .white, by: 0.08, in: .device) : tint
+        }
+        if soft {
+            return Palette.tintedFill(tint, strength: pressed ? 0.25 : hovered ? 0.22 : 0.14)
+        }
+        return hovered ? Palette.hover : Palette.fill
+    }
+
+    private var stroke: Color {
+        if prominent { return .clear }
+        return soft ? tint.opacity(0.32) : Palette.border
+    }
 
     func makeBody(configuration: Configuration) -> some View {
-        StyledLabel(configuration: configuration, tint: tint, prominent: prominent)
+        StyledLabel(configuration: configuration, style: self)
     }
 
     private struct StyledLabel: View {
         let configuration: Configuration
-        let tint: Color
-        let prominent: Bool
+        let style: FlatButtonStyle
         @StateObject private var hover = HoverFlag()
 
         var body: some View {
+            let tinted = style.prominent || style.soft
             configuration.label
-                .font(.system(size: 12, weight: prominent ? .semibold : .medium))
-                .foregroundStyle(prominent ? Color.white : tint)
+                .font(.system(size: 12, weight: tinted ? .semibold : .medium))
+                .foregroundStyle(style.foreground)
                 .padding(.horizontal, 12)
                 .frame(height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(prominent ? tint : (hover.isHovered ? Palette.hover : Palette.surface))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(prominent ? Color.clear : Palette.border)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(prominent && hover.isHovered ? Color.white.opacity(0.12) : .clear)
-                )
-                .opacity(configuration.isPressed ? 0.74 : 1)
-                .contentShape(Rectangle())
+                .background(Capsule().fill(style.fill(hovered: hover.isHovered, pressed: configuration.isPressed)))
+                .overlay(Capsule().strokeBorder(style.stroke, lineWidth: 0.75))
+                .opacity(!tinted && configuration.isPressed ? 0.74 : 1)
+                .contentShape(Capsule())
                 .onHover { hover.isHovered = $0 }
         }
     }
 }
 
-/// The panel's outline; the window is transparent, so this clip defines its corners and shadow.
+/// The panel's outline; matches `NSGlassEffectView.cornerRadius` for clean concentric geometry.
 enum PanelChrome {
     static let width: CGFloat = 448
     static let height: CGFloat = 648
     static let size = CGSize(width: width, height: height)
-    static let cornerRadius: CGFloat = 14
+    static let cornerRadius: CGFloat = 18
+    static let cardCornerRadius: CGFloat = 12
+    static let inspectorCornerRadius: CGFloat = 14
     static let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 }
 
